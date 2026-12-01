@@ -3,6 +3,8 @@ import { drawCard, shareBlob } from './share.js';
 
 const VERSION = '2.0.0';
 const BARCA_ICS = 'https://khairuddin-n.github.io/matchday/barca.ics';
+// Alamat Cloudflare Worker (worker/README.md). Kosong = notifikasi & kalender live untuk klub lain nonaktif.
+const PUSH_API = '';
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const icon = (id, cls = '') => `<svg class="i ${cls}" aria-hidden="true"><use href="#${id}"/></svg>`;
@@ -89,11 +91,52 @@ function useClub(c) {
     localStorage.setItem(RECENT_KEY, JSON.stringify(r));
   } catch { /* abaikan */ }
   M = null; SQ = null; Object.keys(live).forEach(k => delete live[k]);
+  if (notifState() && pushSupported()) notifOn().catch(() => {});
 }
 if (club) { E.setClub(club); applyClubTheme(club); }
 const short = () => E.CLUB.name;
 const dom = () => E.CLUB.league;
-const icsUrl = () => (E.TEAM === '83' ? BARCA_ICS : '');
+const appUrl = () => location.origin + location.pathname.replace(/index\.html$/, '');
+const icsUrl = () => (PUSH_API
+  ? `${PUSH_API}/ics/${E.TEAM}.ics?c=${encodeURIComponent(Object.keys(E.COMPS).join(','))}&n=${encodeURIComponent(short() + ' · Matchday')}&app=${encodeURIComponent(appUrl())}`
+  : E.TEAM === '83' ? BARCA_ICS : '');
+
+// ---------- notifikasi ----------
+const NOTIF_KEY = 'md_notif';
+const NOTIF_TYPES = [['reminder', 'Kick-off reminder', '1 hour before'], ['lineup', 'Line-ups', 'When the starting XI is out'],
+  ['kickoff', 'Kick-off', ''], ['goals', 'Goals', 'With the scorer'], ['ht', 'Half-time', ''], ['ft', 'Full time', '']];
+const notifState = () => { try { return JSON.parse(localStorage.getItem(NOTIF_KEY)) || null; } catch { return null; } };
+const pushSupported = () => !!(PUSH_API && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window);
+const isStandalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent);
+const keyBytes = k => { const s = atob(k.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - k.length % 4) % 4)); return Uint8Array.from(s, c => c.charCodeAt(0)); };
+async function pushPost(path, body) {
+  const r = await fetch(PUSH_API + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  return r.json();
+}
+async function notifOn(prefs) {
+  if (Notification.permission !== 'granted' && (await Notification.requestPermission()) !== 'granted') throw new Error('Permission denied');
+  const reg = await navigator.serviceWorker.ready;
+  let sub = await reg.pushManager.getSubscription();
+  if (!sub) {
+    const { key } = await (await fetch(PUSH_API + '/vapid')).json();
+    sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(key) });
+  }
+  const st = { endpoint: sub.endpoint, prefs: prefs || (notifState() || {}).prefs || Object.fromEntries(NOTIF_TYPES.map(([k]) => [k, k !== 'ht'])) };
+  await pushPost('/subscribe', { subscription: sub.toJSON(), team: E.TEAM, comps: Object.keys(E.COMPS), name: E.CLUB.full || E.CLUB.name, prefs: st.prefs });
+  try { localStorage.setItem(NOTIF_KEY, JSON.stringify(st)); } catch { /* abaikan */ }
+  return st;
+}
+async function notifOff() {
+  const st = notifState();
+  try { localStorage.removeItem(NOTIF_KEY); } catch { /* abaikan */ }
+  try {
+    const sub = await (await navigator.serviceWorker.ready).pushManager.getSubscription();
+    if (sub) await sub.unsubscribe();
+    if (st) await pushPost('/unsubscribe', { endpoint: st.endpoint });
+  } catch { /* abaikan */ }
+}
 // tautan nonton pilihan pengguna (mis. Vidio), muncul saat laga live / mau mulai
 const getWatch = () => { try { return localStorage.getItem('md_watch') || ''; } catch { return ''; } };
 const watchBtn = m => {
@@ -764,12 +807,29 @@ function renderSettings() {
     <section class="card list">${Object.entries(THEMES).map(([k, [ic, label]]) => `<button class="row pick" data-act="set-theme" data-theme="${k}">${icon(ic)}<span class="grow"><b>${label.replace('Theme: ', '').replace(/^./, c => c.toUpperCase())}</b></span>${getTheme() === k ? icon('i-check', 'ok') : ''}</button>`).join('')}</section>
     ${(() => { const st = predStats(); return st.n || st.open ? `<h3 class="month">Predictions</h3>
     <section class="card"><div class="kpis"><div><b class="num">${st.pts}</b><small>Points</small></div><div><b class="num">${st.n}</b><small>Played</small></div><div><b class="num">${st.exact}</b><small>Exact</small></div><div><b class="num">${st.right}</b><small>Right result</small></div></div></section>` : ''; })()}
+    ${notifSection()}
     <h3 class="month">Watch</h3>
     <section class="card list"><button class="row pick" data-act="set-watch">${icon('i-play')}<span class="grow"><b>Streaming link</b><small>${getWatch() ? esc(getWatch()) : 'Shown as a "Watch" button when a match is about to start'}</small></span><span class="link">${getWatch() ? 'Edit' : 'Add'}</span></button></section>
     <h3 class="month">Calendar</h3>
     <section class="card list">${ics ? `<button class="row pick" data-act="copy-ics">${icon('i-copy')}<span class="grow"><b>Copy calendar link</b><small>Auto-updating subscription</small></span></button>` : ''}
       <button class="row pick" data-act="dl-ics">${icon('i-plus-cal')}<span class="grow"><b>Save fixtures as .ics</b><small>One-time import into any calendar app</small></span></button></section>
     <p class="note">Matchday v${VERSION} · Data from ESPN's public API (unofficial). Not affiliated with any club or league.</p>`);
+}
+
+function notifSection() {
+  if (!PUSH_API) return '';
+  const st = notifState();
+  let body;
+  if (!pushSupported()) {
+    body = `<div class="row"><span class="grow"><b>Not available here</b><small>${isIOS() && !isStandalone() ? 'On iPhone, first add Matchday to your Home Screen (Share → Add to Home Screen), then open it from there.' : 'This browser does not support push notifications.'}</small></span></div>`;
+  } else if (!st) {
+    body = `<button class="row pick" data-act="notif-on">${icon('i-bell')}<span class="grow"><b>Turn on notifications</b><small>Goals, line-ups, kick-off and full time for ${esc(short())}</small></span><span class="link">Turn on</span></button>`;
+  } else {
+    body = NOTIF_TYPES.map(([k, label, sub]) => `<button class="row pick" data-act="notif-pref" data-k="${k}"><span class="grow"><b>${label}</b>${sub ? `<small>${sub}</small>` : ''}</span><span class="sw${st.prefs[k] ? ' on' : ''}" role="switch" aria-checked="${!!st.prefs[k]}"></span></button>`).join('') +
+      `<button class="row pick" data-act="notif-test">${icon('i-bell')}<span class="grow"><b>Send a test notification</b></span></button>
+       <button class="row pick" data-act="notif-off"><span class="grow"><b class="danger">Turn off notifications</b></span></button>`;
+  }
+  return `<h3 class="month">Notifications</h3><section class="card list">${body}</section>`;
 }
 
 // ---------- ekspor .ics (sekali impor) ----------
@@ -831,6 +891,21 @@ document.addEventListener('click', e => {
     return;
   }
   if (act === 'share' || act === 'share-pred') { shareCard(act === 'share-pred'); return; }
+  if (act === 'notif-on') {
+    snack('Turning on…');
+    notifOn().then(() => { snack('Notifications on'); renderSettings(); }).catch(err => snack(/denied/i.test(err.message) ? 'Notifications are blocked in browser settings' : 'Could not turn on: ' + err.message));
+    return;
+  }
+  if (act === 'notif-off') { notifOff().then(() => { snack('Notifications off'); renderSettings(); }); return; }
+  if (act === 'notif-test') { const st = notifState(); st && pushPost('/test', { endpoint: st.endpoint }).then(() => snack('Sent')).catch(() => snack('Could not send')); return; }
+  if (act === 'notif-pref') {
+    const st = notifState(); if (!st) return;
+    const prefs = { ...st.prefs, [t.dataset.k]: !st.prefs[t.dataset.k] };
+    try { localStorage.setItem(NOTIF_KEY, JSON.stringify({ ...st, prefs })); } catch { /* abaikan */ }
+    renderSettings();
+    notifOn(prefs).catch(() => snack('Could not save, try again'));
+    return;
+  }
   if (act === 'watch') { e.preventDefault(); window.open(getWatch(), '_blank', 'noopener'); return; }
   if (act === 'set-watch') {
     const v = prompt('Link to open when a match is on (e.g. https://www.vidio.com/live). Leave empty to remove.', getWatch());
