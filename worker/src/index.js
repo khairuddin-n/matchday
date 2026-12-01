@@ -1,0 +1,229 @@
+// Matchday push: menyimpan langganan notifikasi, memantau laga tiap menit, mengirim Web Push.
+// Bonus: kalender .ics langsung untuk klub mana pun (/ics/<team>.ics?c=<kompetisi,...>).
+import { sendPush } from './webpush.js';
+
+const ESPN = 'https://site.web.api.espn.com/apis/site/v2/sports/soccer';
+const DEFAULT_PREFS = { reminder: true, lineup: true, kickoff: true, goals: true, ht: false, ft: true };
+const COMP_RE = /^[a-z0-9_.]{2,40}$/;
+
+// ---------- HTTP ----------
+export default {
+  async fetch(req, env) {
+    const url = new URL(req.url);
+    const origin = req.headers.get('Origin') || '';
+    const allowed = (env.ALLOWED_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean);
+    const cors = { 'Access-Control-Allow-Origin': allowed.includes(origin) ? origin : (allowed[0] || '*'),
+      'Access-Control-Allow-Methods': 'GET,POST,OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type', Vary: 'Origin' };
+    const json = (d, s = 200) => new Response(JSON.stringify(d), { status: s, headers: { 'Content-Type': 'application/json', ...cors } });
+    if (req.method === 'OPTIONS') return new Response(null, { headers: cors });
+
+    try {
+      if (url.pathname === '/vapid') return json({ key: env.VAPID_PUBLIC });
+
+      if (url.pathname === '/subscribe' && req.method === 'POST') {
+        const b = await req.json();
+        const s = b.subscription || {};
+        if (!/^https:\/\//.test(s.endpoint || '') || !s.keys || !s.keys.p256dh || !s.keys.auth) return json({ error: 'bad subscription' }, 400);
+        const team = String(b.team || ''), comps = (b.comps || []).filter(c => COMP_RE.test(c)).slice(0, 12);
+        if (!/^\d{1,8}$/.test(team) || !comps.length) return json({ error: 'bad team' }, 400);
+        const prefs = { ...DEFAULT_PREFS, ...(b.prefs || {}) };
+        await env.DB.prepare(`INSERT INTO subs (endpoint, sub, team, comps, prefs, name, created) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+          ON CONFLICT(endpoint) DO UPDATE SET sub = ?2, team = ?3, comps = ?4, prefs = ?5, name = ?6`)
+          .bind(s.endpoint, JSON.stringify(s), team, comps.join(','), JSON.stringify(prefs), String(b.name || '').slice(0, 60), Date.now()).run();
+        return json({ ok: true });
+      }
+
+      if (url.pathname === '/unsubscribe' && req.method === 'POST') {
+        const b = await req.json();
+        await env.DB.prepare('DELETE FROM subs WHERE endpoint = ?1').bind(String(b.endpoint || '')).run();
+        return json({ ok: true });
+      }
+
+      if (url.pathname === '/test' && req.method === 'POST') {
+        const b = await req.json();
+        const row = await env.DB.prepare('SELECT sub, name FROM subs WHERE endpoint = ?1').bind(String(b.endpoint || '')).first();
+        if (!row) return json({ error: 'not subscribed' }, 404);
+        const st = await sendPush(JSON.parse(row.sub), { title: 'Matchday', body: `Notifications for ${row.name || 'your club'} are on ✅`, tag: 'test', url: './#/' }, env, 600);
+        return json({ status: st });
+      }
+
+      const ics = url.pathname.match(/^\/ics\/(\d{1,8})\.ics$/);
+      if (ics) {
+        const comps = (url.searchParams.get('c') || '').split(',').filter(c => COMP_RE.test(c)).slice(0, 12);
+        if (!comps.length) return new Response('missing ?c=', { status: 400 });
+        const body = await buildIcs(ics[1], comps, url.searchParams.get('n') || 'Matchday', url.searchParams.get('app') || '');
+        return new Response(body, { headers: { 'Content-Type': 'text/calendar; charset=utf-8', 'Cache-Control': 'public, max-age=3600', ...cors } });
+      }
+
+      return json({ ok: true, service: 'matchday-push' });
+    } catch (e) {
+      return json({ error: String(e && e.message || e) }, 500);
+    }
+  },
+
+  async scheduled(_event, env, ctx) {
+    ctx.waitUntil(tick(env));
+  }
+};
+
+// ---------- ESPN ----------
+async function espn(path) {
+  const r = await fetch(ESPN + path, { headers: { 'User-Agent': 'matchday-push/1.0' }, cf: { cacheTtl: 20 } });
+  if (!r.ok) throw new Error(`ESPN ${r.status} ${path}`);
+  return r.json();
+}
+const scoreOf = s => (s == null ? null : typeof s === 'object' ? (s.displayValue ?? s.value) : s);
+function norm(e, comp) {
+  const c = (e.competitions || [])[0] || {};
+  const cs = c.competitors || [];
+  const side = x => {
+    const t = (x && x.team) || {};
+    const sc = scoreOf(x && x.score);
+    return { id: String(t.id || ''), name: t.shortDisplayName || t.displayName || t.name || '', full: t.displayName || t.name || '',
+      score: sc === null || sc === undefined || sc === '' ? null : Number(sc) };
+  };
+  const st = (c.status || e.status || {});
+  return {
+    id: String(e.id), comp, date: Date.parse(e.date || c.date),
+    tbd: e.timeValid === false || /TBD/i.test((st.type || {}).shortDetail || ''),
+    state: (st.type || {}).state || 'pre', status: (st.type || {}).name || '', clock: st.displayClock || '',
+    home: side(cs.find(x => x.homeAway === 'home') || cs[0]), away: side(cs.find(x => x.homeAway === 'away') || cs[1]),
+    venue: (c.venue && c.venue.fullName) || '', compName: (e.league && e.league.name) || ''
+  };
+}
+const ymd = t => new Date(t).toISOString().slice(0, 10).replace(/-/g, '');
+
+// ---------- pemantauan (cron tiap menit) ----------
+async function tick(env) {
+  const { results: subs } = await env.DB.prepare('SELECT endpoint, sub, team, comps, prefs FROM subs').all();
+  if (!subs.length) return;
+  const teams = new Set(subs.map(s => s.team));
+  const comps = [...new Set(subs.flatMap(s => s.comps.split(',')))].slice(0, 30);
+  const now = Date.now();
+  const range = `${ymd(now - 864e5)}-${ymd(now + 864e5)}`;
+
+  const boards = await Promise.all(comps.map(c => espn(`/${c}/scoreboard?dates=${range}`).then(d => [c, d]).catch(() => [c, null])));
+  const events = new Map();
+  boards.forEach(([c, d]) => d && (d.events || []).forEach(e => {
+    const m = norm(e, c);
+    if (teams.has(m.home.id) || teams.has(m.away.id)) events.set(m.id, m);
+  }));
+  // hanya laga yang relevan sekarang: mulai ≤ 80 menit lagi, sedang jalan, atau baru selesai
+  const watch = [...events.values()].filter(m => !m.tbd && m.date - now < 80 * 60000 && now - m.date < 4 * 3600000);
+  if (!watch.length) return;
+
+  const ids = watch.map(m => m.id);
+  const prevRows = await env.DB.prepare(`SELECT event, data FROM state WHERE event IN (${ids.map((_, i) => '?' + (i + 1)).join(',')})`).bind(...ids).all();
+  const prev = Object.fromEntries(prevRows.results.map(r => [r.event, JSON.parse(r.data)]));
+
+  const sends = [];
+  for (const m of watch) {
+    const p = prev[m.id];
+    const cur = { state: m.state, status: m.status, h: m.home.score, a: m.away.score, rem: p ? p.rem : false, lu: p ? p.lu : false };
+    const msgs = [];
+    const score = `${m.home.name} ${m.home.score ?? 0}–${m.away.score ?? 0} ${m.away.name}`;
+    const vs = `${m.home.name} vs ${m.away.name}`;
+    const url = `./#/laga/${m.comp}/${m.id}`;
+
+    if (m.state === 'pre' && !cur.rem && m.date - now <= 60 * 60000 && m.date > now) {
+      cur.rem = true;
+      const mins = Math.max(1, Math.round((m.date - now) / 60000));
+      msgs.push({ kind: 'reminder', title: vs, body: `Kick-off in ${mins} min${m.venue ? ' · ' + m.venue : ''}` });
+    }
+    if (m.state === 'pre' && !cur.lu && m.date - now <= 75 * 60000) {
+      const lu = await lineupText(m).catch(() => null);
+      if (lu) { cur.lu = true; msgs.push(...lu.map(x => ({ kind: 'lineup', ...x }))); }
+    }
+    if (p) {
+      if (p.state === 'pre' && m.state === 'in') msgs.push({ kind: 'kickoff', title: 'Kick-off', body: vs });
+      const goalChange = m.home.score != null && (m.home.score !== p.h || m.away.score !== p.a) && p.h != null && m.state !== 'pre';
+      if (goalChange && (m.home.score > p.h || m.away.score > p.a)) {
+        const who = await lastGoal(m).catch(() => '');
+        const scorerSide = m.home.score > p.h ? 'home' : 'away';
+        msgs.push({ kind: 'goals', title: `GOAL! ${score}`, body: who || `${m[scorerSide].name} score`, side: scorerSide });
+      } else if (goalChange) {
+        msgs.push({ kind: 'goals', title: `Goal disallowed · ${score}`, body: 'Score corrected' });
+      }
+      if (/HALFTIME/.test(m.status) && !/HALFTIME/.test(p.status || '')) msgs.push({ kind: 'ht', title: 'Half-time', body: score });
+      if (m.state === 'post' && p.state !== 'post') msgs.push({ kind: 'ft', title: 'Full time', body: score });
+    } else if (m.state === 'in' || m.state === 'post') {
+      // pertama kali terlihat sudah jalan: simpan saja, jangan banjiri notifikasi
+    }
+
+    const changed = !p || JSON.stringify(p) !== JSON.stringify(cur);
+    if (changed) {
+      sends.push(env.DB.prepare(`INSERT INTO state (event, data, updated) VALUES (?1, ?2, ?3)
+        ON CONFLICT(event) DO UPDATE SET data = ?2, updated = ?3`).bind(m.id, JSON.stringify(cur), now).run());
+    }
+    if (!msgs.length) continue;
+    for (const s of subs) {
+      if (s.team !== m.home.id && s.team !== m.away.id) continue;
+      const prefs = { ...DEFAULT_PREFS, ...JSON.parse(s.prefs || '{}') };
+      for (const msg of msgs) {
+        if (!prefs[msg.kind]) continue;
+        if (msg.team && msg.team !== s.team) continue;
+        const sub = JSON.parse(s.sub);
+        sends.push(sendPush(sub, { title: msg.title, body: msg.body, tag: `${m.id}-${msg.kind}`, url }, env)
+          .then(st => { if (st === 404 || st === 410) return env.DB.prepare('DELETE FROM subs WHERE endpoint = ?1').bind(s.endpoint).run(); })
+          .catch(() => {}));
+      }
+    }
+  }
+  // bersihkan state lama
+  sends.push(env.DB.prepare('DELETE FROM state WHERE updated < ?1').bind(now - 3 * 864e5).run());
+  await Promise.all(sends);
+}
+
+async function lastGoal(m) {
+  const d = await espn(`/${m.comp}/summary?event=${m.id}`);
+  const goals = (d.keyEvents || []).filter(k => k.scoringPlay || /goal/i.test((k.type && k.type.text) || ''));
+  const g = goals[goals.length - 1];
+  if (!g) return '';
+  const who = ((g.participants || [])[0] || {}).athlete;
+  const min = (g.clock && g.clock.displayValue) || '';
+  const og = /own goal/i.test((g.type && g.type.text) || '') ? ' (og)' : /penalty/i.test((g.type && g.type.text) || '') ? ' (pen)' : '';
+  return `${(who && who.displayName) || 'Goal'} ${min}${og}`.trim();
+}
+
+// line-up per tim (satu pesan per tim yang punya pelanggan; disaring per pelanggan lewat msg.team)
+async function lineupText(m) {
+  const d = await espn(`/${m.comp}/summary?event=${m.id}`);
+  const out = [];
+  for (const r of d.rosters || []) {
+    const xi = (r.roster || []).filter(p => p.starter).sort((a, b) => (Number(a.formationPlace) || 99) - (Number(b.formationPlace) || 99));
+    if (xi.length < 11) continue;
+    const tid = String((r.team && r.team.id) || '');
+    const name = tid === m.home.id ? m.home.name : m.away.name;
+    const names = xi.map(p => (p.athlete && (p.athlete.lastName || p.athlete.shortName || p.athlete.displayName)) || '').filter(Boolean);
+    out.push({ team: tid, title: `${name} line-up${r.formation ? ' (' + r.formation + ')' : ''}`, body: names.join(', ') });
+  }
+  return out.length ? out : null;
+}
+
+// ---------- kalender ----------
+async function buildIcs(team, comps, calName, app) {
+  const evs = new Map();
+  await Promise.all(comps.flatMap(c => ['?fixture=true', ''].map(q =>
+    espn(`/${c}/teams/${team}/schedule${q}`).then(d => (d.events || []).forEach(e => { const m = norm(e, c); if (!isNaN(m.date)) evs.set(m.id, m); })).catch(() => {}))));
+  const esc = s => String(s).replace(/\\/g, '\\\\').replace(/[;,]/g, c => '\\' + c).replace(/\n/g, '\\n');
+  const z = t => new Date(t).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+  const fold = line => { const out = []; let s = line; while (s.length > 72) { out.push(s.slice(0, 72)); s = ' ' + s.slice(72); } out.push(s); return out.join('\r\n'); };
+  const now = z(Date.now());
+  const L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//matchday//push//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
+    fold(`X-WR-CALNAME:${esc(calName)}`), 'REFRESH-INTERVAL;VALUE=DURATION:PT6H', 'X-PUBLISHED-TTL:PT6H'];
+  [...evs.values()].sort((a, b) => a.date - b.date).forEach(m => {
+    const title = m.state === 'post' && m.home.score != null ? `${m.home.full} ${m.home.score}–${m.away.score} ${m.away.full}` : `${m.home.full} vs ${m.away.full}`;
+    L.push('BEGIN:VEVENT', `UID:espn-${m.id}@matchday`, `DTSTAMP:${now}`);
+    if (m.tbd) {
+      const d = new Date(m.date).toISOString().slice(0, 10).replace(/-/g, ''), d2 = new Date(m.date + 864e5).toISOString().slice(0, 10).replace(/-/g, '');
+      L.push(`DTSTART;VALUE=DATE:${d}`, `DTEND;VALUE=DATE:${d2}`);
+    } else L.push(`DTSTART:${z(m.date)}`, `DTEND:${z(m.date + 115 * 60000)}`);
+    L.push(fold(`SUMMARY:⚽ ${esc(title)}${m.tbd ? ' (time TBC)' : ''}`));
+    L.push(fold(`DESCRIPTION:${esc(m.compName || m.comp)}${app ? '\\n' + esc(app) + '#/laga/' + m.comp + '/' + m.id : ''}`));
+    if (m.venue) L.push(fold(`LOCATION:${esc(m.venue)}`));
+    if (!m.tbd && m.state === 'pre') L.push('BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:Kick-off in 1 hour', 'TRIGGER:-PT1H', 'END:VALARM');
+    L.push('END:VEVENT');
+  });
+  L.push('END:VCALENDAR');
+  return L.join('\r\n') + '\r\n';
+}

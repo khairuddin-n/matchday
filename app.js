@@ -1,7 +1,10 @@
 import * as E from './espn.js';
+import { drawCard, shareBlob } from './share.js';
 
-const VERSION = '1.3.0';
-const ICS_URL = 'https://khairuddin-n.github.io/matchday/barca.ics';
+const VERSION = '2.0.0';
+const BARCA_ICS = 'https://khairuddin-n.github.io/matchday/barca.ics';
+// Alamat Cloudflare Worker (worker/README.md). Kosong = notifikasi & kalender live untuk klub lain nonaktif.
+const PUSH_API = '';
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const icon = (id, cls = '') => `<svg class="i ${cls}" aria-hidden="true"><use href="#${id}"/></svg>`;
@@ -40,6 +43,126 @@ function snack(msg) {
   clearTimeout(s._t); s._t = setTimeout(() => s.classList.remove('show'), 2800);
 }
 
+// ---------- klub aktif ----------
+const CLUB_KEY = 'md_club', RECENT_KEY = 'md_recent';
+function loadClub() {
+  try {
+    const c = JSON.parse(localStorage.getItem(CLUB_KEY));
+    if (c && c.id && c.league) return c;
+  } catch { /* abaikan */ }
+  // pengguna lama (sudah ada cache data Barça): tetap Barça tanpa ditanya
+  try { if (Object.keys(localStorage).some(k => k.startsWith('md:'))) return E.DEFAULT_CLUB; } catch { /* abaikan */ }
+  return null;
+}
+let club = loadClub();
+const recentClubs = () => { try { return JSON.parse(localStorage.getItem(RECENT_KEY)) || []; } catch { return []; } };
+
+// warna klub → variabel CSS (terang & gelap), dijaga supaya teks putih tetap terbaca
+function rgbOf(h) { const n = parseInt(h, 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; }
+function lum([r, g, b]) { const f = v => { v /= 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }; return .2126 * f(r) + .7152 * f(g) + .0722 * f(b); }
+const mix = (c, t, k) => c.map((v, i) => Math.round(v + (t[i] - v) * k));
+const hexOf = c => '#' + c.map(v => v.toString(16).padStart(2, '0')).join('');
+function darkEnough(c, max) { let k = 0, x = c; while (lum(x) > max && k < 1) { k += .05; x = mix(c, [0, 0, 0], k); } return x; }
+function lightEnough(c, min) { let k = 0, x = c; while (lum(x) < min && k < 1) { k += .05; x = mix(c, [255, 255, 255], k); } return x; }
+const isGrey = ([r, g, b]) => Math.max(r, g, b) - Math.min(r, g, b) < 24;
+function applyClubTheme(c) {
+  const root = document.documentElement.style;
+  const props = ['--c-band', '--c-band2', '--c-brand', '--c-text', '--c-me', '--c-stripe', '--c-band-d', '--c-band2-d', '--c-brand-d', '--c-text-d', '--c-me-d'];
+  if (!c || !c.color) { props.forEach(p => root.removeProperty(p)); return; }
+  // pakai warna utama; kalau putih/abu (mis. Real Madrid), pakai warna kedua
+  let base = rgbOf(c.color);
+  if ((lum(base) > .6 || isGrey(base)) && c.alt && !isGrey(rgbOf(c.alt))) base = rgbOf(c.alt);
+  const band = darkEnough(base, .09), band2 = mix(band, [0, 0, 0], .38);
+  const brand = darkEnough(base, .14);
+  const alt = c.alt && c.alt !== c.color ? rgbOf(c.alt) : mix(band, [255, 255, 255], .35);
+  const bandD = mix(darkEnough(base, .06), [0, 0, 0], .2), textD = lightEnough(base, .32);
+  const set = { '--c-band': band, '--c-band2': band2, '--c-brand': brand, '--c-text': brand, '--c-stripe': alt,
+    '--c-band-d': bandD, '--c-band2-d': mix(bandD, [0, 0, 0], .45), '--c-brand-d': lightEnough(base, .16), '--c-text-d': textD };
+  Object.entries(set).forEach(([k, v]) => root.setProperty(k, hexOf(v)));
+  root.setProperty('--c-me', `rgba(${brand.join(',')},.08)`);
+  root.setProperty('--c-me-d', `rgba(${textD.join(',')},.1)`);
+  const meta = document.querySelector('meta[name="theme-color"]'); if (meta) meta.content = hexOf(band);
+}
+function useClub(c) {
+  club = c; E.setClub(c); applyClubTheme(c);
+  try {
+    localStorage.setItem(CLUB_KEY, JSON.stringify(c));
+    const r = [c, ...recentClubs().filter(x => x.id !== c.id)].slice(0, 6);
+    localStorage.setItem(RECENT_KEY, JSON.stringify(r));
+  } catch { /* abaikan */ }
+  M = null; SQ = null; Object.keys(live).forEach(k => delete live[k]);
+  if (notifState() && pushSupported()) notifOn().catch(() => {});
+}
+if (club) { E.setClub(club); applyClubTheme(club); }
+const short = () => E.CLUB.name;
+const dom = () => E.CLUB.league;
+const appUrl = () => location.origin + location.pathname.replace(/index\.html$/, '');
+const icsUrl = () => (PUSH_API
+  ? `${PUSH_API}/ics/${E.TEAM}.ics?c=${encodeURIComponent(Object.keys(E.COMPS).join(','))}&n=${encodeURIComponent(short() + ' · Matchday')}&app=${encodeURIComponent(appUrl())}`
+  : E.TEAM === '83' ? BARCA_ICS : '');
+
+// ---------- notifikasi ----------
+const NOTIF_KEY = 'md_notif';
+const NOTIF_TYPES = [['reminder', 'Kick-off reminder', '1 hour before'], ['lineup', 'Line-ups', 'When the starting XI is out'],
+  ['kickoff', 'Kick-off', ''], ['goals', 'Goals', 'With the scorer'], ['ht', 'Half-time', ''], ['ft', 'Full time', '']];
+const notifState = () => { try { return JSON.parse(localStorage.getItem(NOTIF_KEY)) || null; } catch { return null; } };
+const pushSupported = () => !!(PUSH_API && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window);
+const isStandalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent);
+const keyBytes = k => { const s = atob(k.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - k.length % 4) % 4)); return Uint8Array.from(s, c => c.charCodeAt(0)); };
+async function pushPost(path, body) {
+  const r = await fetch(PUSH_API + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  return r.json();
+}
+async function notifOn(prefs) {
+  if (Notification.permission !== 'granted' && (await Notification.requestPermission()) !== 'granted') throw new Error('Permission denied');
+  const reg = await navigator.serviceWorker.ready;
+  let sub = await reg.pushManager.getSubscription();
+  if (!sub) {
+    const { key } = await (await fetch(PUSH_API + '/vapid')).json();
+    sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(key) });
+  }
+  const st = { endpoint: sub.endpoint, prefs: prefs || (notifState() || {}).prefs || Object.fromEntries(NOTIF_TYPES.map(([k]) => [k, k !== 'ht'])) };
+  await pushPost('/subscribe', { subscription: sub.toJSON(), team: E.TEAM, comps: Object.keys(E.COMPS), name: E.CLUB.full || E.CLUB.name, prefs: st.prefs });
+  try { localStorage.setItem(NOTIF_KEY, JSON.stringify(st)); } catch { /* abaikan */ }
+  return st;
+}
+async function notifOff() {
+  const st = notifState();
+  try { localStorage.removeItem(NOTIF_KEY); } catch { /* abaikan */ }
+  try {
+    const sub = await (await navigator.serviceWorker.ready).pushManager.getSubscription();
+    if (sub) await sub.unsubscribe();
+    if (st) await pushPost('/unsubscribe', { endpoint: st.endpoint });
+  } catch { /* abaikan */ }
+}
+// tautan nonton pilihan pengguna (mis. Vidio), muncul saat laga live / mau mulai
+const getWatch = () => { try { return localStorage.getItem('md_watch') || ''; } catch { return ''; } };
+const watchBtn = m => {
+  const u = getWatch();
+  if (!u || !(m.state === 'in' || (m.state === 'pre' && m.date - Date.now() < 30 * 60000 && !m.tbd))) return '';
+  let host = ''; try { host = new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; }
+  return `<div class="h-foot"><span class="cd watch" role="link" tabindex="0" data-act="watch">${icon('i-play')}Watch on ${esc(host)}</span></div>`;
+};
+
+// ---------- tebak skor (disimpan di HP) ----------
+const PRED_KEY = 'md_pred';
+const preds = () => { try { return JSON.parse(localStorage.getItem(PRED_KEY)) || {}; } catch { return {}; } };
+function savePred(m, h, a) {
+  const all = preds();
+  all[m.id] = { h, a, t: Date.now(), league: m.league, date: m.date, home: m.home.name, away: m.away.name, team: E.TEAM };
+  try { localStorage.setItem(PRED_KEY, JSON.stringify(all)); } catch { /* abaikan */ }
+}
+const sign = (x, y) => Math.sign(x - y);
+// 3 poin skor tepat, 1 poin hasil (menang/seri/kalah) benar
+function predPoints(p, m) {
+  if (!p || m.state !== 'post' || m.home.score == null) return null;
+  if (p.h === m.home.score && p.a === m.away.score) return 3;
+  return sign(p.h, p.a) === sign(m.home.score, m.away.score) ? 1 : 0;
+}
+const canPredict = m => m.state === 'pre' && !m.tbd && m.date > Date.now();
+
 // ---------- state ----------
 let M = null;            // semua laga
 let loadErr = '';
@@ -61,7 +184,8 @@ function route() {
 }
 function setNav(r) {
   document.querySelectorAll('.nav a').forEach(x => x.classList.toggle('on', x.dataset.r === r));
-  document.body.classList.toggle('detail', r === 'laga');
+  document.body.classList.toggle('detail', r === 'laga' || r === 'setelan' || r === 'klub');
+  document.body.classList.toggle('onboard', !club);
 }
 
 let renderSeq = 0;
@@ -70,8 +194,10 @@ async function render(opts = {}) {
   const { r, a, b } = route();
   setNav(r);
   clearInterval(liveTimer); liveTimer = 0;
+  if (r === 'klub' || !club) return renderPicker(r === 'klub' ? a : null, seq);
+  if (r === 'setelan') return renderSettings();
   if (r === 'laga') return renderMatch(a, b, seq, opts);
-  if (r === 'klasemen') return renderTable(a || 'esp.1', seq, opts);
+  if (r === 'klasemen') return renderTable(a || dom(), seq, opts);
   if (r === 'skuad') return renderSquad(seq, opts);
   if (!M || opts.fresh) await loadMatches(opts.fresh);
   if (seq !== renderSeq) return;
@@ -92,7 +218,7 @@ function applyTheme(t) {
 }
 const themeBtn = () => { const [ic, label] = THEMES[getTheme()]; return `<button class="theme-btn" data-act="theme" aria-label="${label}" title="${label}">${icon(ic)}</button>`; };
 
-const brand = sub => `<div class="brand"><span class="mark">${icon('i-ball')}</span><span class="wm">matchday</span>${sub ? `<span class="sub">${sub}</span>` : ''}${themeBtn()}</div>`;
+const brand = () => `<div class="brand"><a class="mark" href="#/klub" aria-label="Change club">${E.CLUB.logo ? `<img src="${esc(E.CLUB.logo)}" alt="" width="24" height="24">` : icon('i-ball')}</a><span class="wm">matchday</span><a class="sub" href="#/klub">${esc(E.CLUB.full || E.CLUB.name)}</a><a class="theme-btn" href="#/setelan" aria-label="Settings">${icon('i-gear')}</a></div>`;
 
 // ---------- Beranda ----------
 function heroHTML(m) {
@@ -117,14 +243,17 @@ function heroHTML(m) {
       <div class="h-team">${crest(s.away, 56)}<b>${esc(s.away.name)}</b></div>
     </div>
     ${goals.length ? `<div class="h-goals"><ul>${gl('home')}</ul><ul class="r">${gl('away')}</ul></div>` : ''}
+    ${watchBtn(s)}
     ${!lv && !done ? `<div class="h-foot"><span class="cd" data-kick="${m.date}">${m.tbd ? 'Kick-off time TBC' : 'Kick-off in ' + untilText(m.date - Date.now())}</span></div>` : ''}
   </a>`;
 }
 
-// kompetisi resmi yang sudah dimainkan Barça musim ini (tanpa uji coba)
-const SHORT = { 'esp.1': 'La Liga', 'uefa.champions': 'UCL', 'esp.copa_del_rey': 'Copa', 'esp.super_cup': 'Supercopa' };
-const playedComps = () => Object.keys(SHORT).filter(l => (M || []).some(m => m.league === l && m.state === 'post'));
-const compsLabel = ls => (ls.length ? ls.map(l => SHORT[l]).join(' + ') : 'La Liga');
+// kompetisi resmi yang sudah dimainkan klub musim ini (tanpa uji coba)
+const SHORT = l => E.compShort(l);
+const playedComps = () => Object.keys(E.COMPS).filter(l => l !== 'club.friendly' && (M || []).some(m => m.league === l && m.state === 'post'));
+const compsLabel = ls => (ls.length ? ls.map(SHORT).join(' + ') : E.compName(dom()));
+// kompetisi ber-klasemen yang diikuti klub (liga domestik selalu ada)
+const tableComps = () => [dom(), ...Object.keys(E.COMPS).filter(l => l !== dom() && E.hasTable(l) && (M || []).some(m => m.league === l))];
 
 const ordinal = n => n + (['th', 'st', 'nd', 'rd'][(n % 100 - 20) % 10] || ['th', 'st', 'nd', 'rd'][n % 100] || 'th');
 
@@ -144,7 +273,7 @@ function resultBlock(m, s) {
 }
 
 async function renderHome(seq) {
-  top(brand('FC Barcelona'));
+  top(brand());
   if (!M) { view(loadErr ? errBox(loadErr) : loading()); return; }
   const now = Date.now();
   const lv = M.find(isLive) || M.find(nearKickoff);
@@ -154,8 +283,9 @@ async function renderHome(seq) {
   const form = past.slice(0, 5).reverse();   // lama → baru, terbaru paling kanan
   const upNext = M.filter(m => m.state === 'pre' && m.date > now && (!next || m.id !== next.id)).slice(0, 3);
   const skel = (id, title) => `<section class="card" id="${id}"><div class="card-h"><h2>${title}</h2></div><div class="sk"></div></section>`;
-  const tableLeague = 'esp.1';
-  const standingsFor = l => (/^(esp\.1|uefa\.champions)$/.test(l) ? E.standings(l).catch(() => null) : Promise.resolve(null));
+  const tableLeague = dom();
+  const cont = tableComps().find(l => l !== dom());
+  const standingsFor = l => (l && E.hasTable(l) ? E.standings(l).catch(() => null) : Promise.resolve(null));
   const rowsOf = g => (g ? g.flatMap(x => x.rows) : []);
 
   // rekap musim (semua kompetisi) dihitung dari hasil yang sudah ada
@@ -181,9 +311,16 @@ async function renderHome(seq) {
       </div>
       <div class="form-row"><small>Last 5</small><span class="form">${form.map(m => resChip(m.result)).join('')}</span></div>
     </section>` : ''}
-    ${skel('table', 'La Liga')}
+    ${skel('table', esc(E.compName(dom())))}
     ${skel('scorers', 'Top scorers')}
+    ${skel('news', 'News')}
   `);
+  E.news().then(list => {
+    if (seq !== renderSeq) return;
+    const el = $('news'); if (!el) return;
+    if (!list.length) { el.remove(); return; }
+    el.innerHTML = `<div class="card-h"><h2>News</h2></div>${list.slice(0, 4).map(newsRow).join('')}`;
+  }).catch(() => { const el = $('news'); el && el.remove(); });
   tickCountdown();
 
   // preview laga berikutnya: posisi + form kedua tim
@@ -199,8 +336,10 @@ async function renderHome(seq) {
         const chips = f ? f.games.slice().reverse().map(x => resChip(x.res)).join('') : '';
         return `<div class="row">${crest(t, 30)}<span class="grow"><b>${esc(t.name)}</b><small>${st ? `${ordinal(st.rank)} in ${esc(next.comp)} · ${st.pts} pts` : esc(next.comp)}</small></span><span class="form">${chips}</span></div>`;
       };
-      if (!rows.length && !(s && s.form.length)) { el.remove(); return; }
-      el.innerHTML = `<a class="card-h" href="#/laga/${next.league}/${next.id}"><h2>Match preview</h2>${icon('i-right', 'chev')}</a><div class="rows">${line('home')}${line('away')}</div>`;
+      if (!rows.length && !(s && s.form.length) && !canPredict(next)) { el.remove(); return; }
+      const p = preds()[next.id];
+      const pl = canPredict(next) ? `<a class="sub-line" href="#/laga/${next.league}/${next.id}">${p ? `Your prediction <b class="num">${p.h}–${p.a}</b>` : 'Predict the score'}${icon('i-right', 'chev')}</a>` : '';
+      el.innerHTML = `<a class="card-h" href="#/laga/${next.league}/${next.id}"><h2>Match preview</h2>${icon('i-right', 'chev')}</a><div class="rows">${line('home')}${line('away')}</div>${pl}`;
     });
   }
 
@@ -212,8 +351,8 @@ async function renderHome(seq) {
     }).catch(() => {});
   }
 
-  // mini klasemen La Liga + posisi di Liga Champions
-  Promise.all([E.standings(tableLeague), standingsFor('uefa.champions')]).then(([g, ucl]) => {
+  // mini klasemen liga domestik + posisi di kompetisi Eropa/regional
+  Promise.all([E.standings(tableLeague), standingsFor(cont)]).then(([g, ucl]) => {
     if (seq !== renderSeq) return;
     const el = $('table'); if (!el) return;
     const rows = (g[0] || { rows: [] }).rows;
@@ -222,26 +361,27 @@ async function renderHome(seq) {
     const from = Math.max(0, Math.min(i - 2, rows.length - 5));
     const win = rows.slice(from, from + 5);
     const cl = rowsOf(ucl).find(r => r.id === E.TEAM);
-    el.innerHTML = `<a class="card-h" href="#/klasemen"><h2>La Liga</h2>${icon('i-right', 'chev')}</a>
+    el.innerHTML = `<a class="card-h" href="#/klasemen"><h2>${esc(E.compName(dom()))}</h2>${icon('i-right', 'chev')}</a>
       <div class="mini">${win.map(r => `<div class="tr${r.id === E.TEAM ? ' me' : ''}"><span class="c-r num">${r.rank}</span><span class="c-t">${crest(r, 20)}<b>${esc(r.name)}</b></span><span class="c-n num">${esc(r.played)}</span><span class="c-n num">${esc(r.gd)}</span><span class="c-p num">${r.pts}</span></div>`).join('')}</div>
-      ${cl ? `<a class="sub-line" href="#/klasemen/uefa.champions">Champions League <b>${ordinal(cl.rank)}</b> of ${rowsOf(ucl).length} · ${cl.pts} pts${icon('i-right', 'chev')}</a>` : ''}`;
+      ${cl ? `<a class="sub-line" href="#/klasemen/${cont}">${esc(E.compName(cont))} <b>${ordinal(cl.rank)}</b> of ${rowsOf(ucl).length} · ${cl.pts} pts${icon('i-right', 'chev')}</a>` : ''}`;
   }).catch(() => { const el = $('table'); el && el.remove(); });
 
-  // pencetak gol Barça: jumlah semua kompetisi resmi yang sudah dimainkan musim ini
+  // pencetak gol klub: jumlah semua kompetisi resmi yang sudah dimainkan musim ini
   const comps = playedComps();
-  Promise.all([E.squad(false, comps.length ? comps : ['esp.1']), E.leaders('esp.1').catch(() => null)]).then(([sq, lead]) => {
+  Promise.all([E.squad(false, comps.length ? comps : [dom()]), E.leaders(dom()).catch(() => null)]).then(([sq, lead]) => {
     if (seq !== renderSeq) return;
     const el = $('scorers'); if (!el) return;
     const top5 = sq.filter(p => p.goals > 0 || p.assists > 0).sort((a, b) => b.goals - a.goals || b.assists - a.assists).slice(0, 5);
     if (!top5.length) { el.remove(); return; }
     const ligaRank = p => { const i = lead ? lead.goals.findIndex(x => x.id === p.id || x.name === p.name) : -1; return i < 0 ? 0 : i + 1; };
     const sub = p => {
-      const parts = comps.length > 1 ? comps.filter(l => p.by[l] && p.by[l].goals).map(l => `${p.by[l].goals} ${SHORT[l]}`) : [];
+      const parts = comps.length > 1 ? comps.filter(l => p.by[l] && p.by[l].goals).map(l => `${p.by[l].goals} ${SHORT(l)}`) : [];
       return parts.join(' · ');
     };
-    // peringkat di daftar top skor La Liga (semua klub), hanya 5 besar
-    const tag = p => { const r = ligaRank(p); return r && r <= 5 ? `<span class="tag" title="Rank among all La Liga scorers">#${r} in La Liga</span>` : ''; };
-    el.innerHTML = `<a class="card-h" href="#/skuad"><h2>Barça scorers <small>${esc(compsLabel(comps))}</small></h2>${icon('i-right', 'chev')}</a>
+    // peringkat di daftar top skor liga domestik (semua klub), hanya 5 besar
+    const ln = esc(E.compName(dom()));
+    const tag = p => { const r = ligaRank(p); return r && r <= 5 ? `<span class="tag" title="Rank among all ${ln} scorers">#${r} in ${ln}</span>` : ''; };
+    el.innerHTML = `<a class="card-h" href="#/skuad"><h2>${esc(short())} scorers <small>${esc(compsLabel(comps))}</small></h2>${icon('i-right', 'chev')}</a>
       <div class="sq th"><span></span><span class="grow"></span><span class="c">Goals</span><span class="c">Ast</span></div>
       ${top5.map(p => `<div class="sq"><span class="numdot">${esc(p.num)}</span><span class="grow"><b class="nm">${esc(p.name)}${tag(p)}</b>${sub(p) ? `<small>${esc(sub(p))}</small>` : ''}</span><span class="c num strong">${p.goals}</span><span class="c num${p.assists ? '' : ' dim'}">${p.assists}</span></div>`).join('')}`;
   }).catch(() => { const el = $('scorers'); el && el.remove(); });
@@ -259,6 +399,11 @@ async function renderHome(seq) {
     poll(); liveTimer = setInterval(poll, 30000);
   }
 }
+
+const ago = t => { const m = Math.round((Date.now() - t) / 60000); return m < 60 ? `${Math.max(m, 1)}m ago` : m < 1440 ? `${Math.round(m / 60)}h ago` : day(t); };
+const newsRow = a => `<a class="nw" href="${esc(a.url)}" target="_blank" rel="noopener">
+  <span class="grow"><b>${esc(a.title)}</b><small>${a.date ? ago(a.date) + ' · ' : ''}ESPN</small></span>
+  ${a.img ? `<img src="${esc(a.img)}" alt="" loading="lazy" decoding="async">` : ''}</a>`;
 
 function tickCountdown() {
   document.querySelectorAll('.cd[data-kick]').forEach(el => {
@@ -303,10 +448,11 @@ function renderSchedule(tab) {
     if (!g || g.k !== k) { g = { k, items: [] }; groups.push(g); }
     g.items.push(m);
   });
-  const cal = `<div class="cal">
-    <a class="btn ghost" href="https://calendar.google.com/calendar/r?cid=${encodeURIComponent(ICS_URL.replace(/^https:/, 'webcal:'))}" target="_blank" rel="noopener">${icon('i-plus-cal')}Add to Google Calendar</a>
+  const ics = icsUrl();
+  const cal = ics ? `<div class="cal">
+    <a class="btn ghost" href="https://calendar.google.com/calendar/r?cid=${encodeURIComponent(ics.replace(/^https:/, 'webcal:'))}" target="_blank" rel="noopener">${icon('i-plus-cal')}Add to Google Calendar</a>
     <button class="icon-btn" data-act="copy-ics" aria-label="Copy calendar link">${icon('i-copy')}</button>
-  </div>`;
+  </div>` : `<div class="cal"><button class="btn ghost" data-act="dl-ics">${icon('i-plus-cal')}Save fixtures to calendar (.ics)</button></div>`;
   view(`${seg([['akan', 'Upcoming'], ['hasil', 'Results']], tab, 'data-tab')}
     ${groups.length ? groups.map(g => `<h3 class="month">${esc(g.k)}</h3><section class="card list">${g.items.map(m => matchRow(m)).join('')}</section>`).join('')
       : `<div class="empty"><p>${tab === 'hasil' ? 'No results this season yet.' : 'No upcoming matches.'}</p></div>`}
@@ -315,9 +461,11 @@ function renderSchedule(tab) {
 
 // ---------- Klasemen ----------
 async function renderTable(league, seq, opts) {
-  if (!E.COMPS[league] || !/^(esp\.1|uefa\.champions)$/.test(league)) league = 'esp.1';
+  if (!M) await loadMatches();
+  const tc = tableComps();
+  if (!tc.includes(league)) league = dom();
   top(`<h1>Standings</h1>`);
-  const head = seg([['esp.1', 'La Liga'], ['uefa.champions', 'Champions League']], league, 'data-league');
+  const head = tc.length > 1 ? seg(tc.map(l => [l, tc.length > 2 ? SHORT(l) : E.compName(l)]), league, 'data-league') : '';
   view(head + loading());
   let groups, lead;
   try { [groups, lead] = await Promise.all([E.standings(league, opts.fresh), E.leaders(league, opts.fresh).catch(() => null)]); }
@@ -342,7 +490,7 @@ async function renderTable(league, seq, opts) {
   const tables = groups.map(table).join('');
   const legend = zones.length ? `<div class="legend">${zones.map(z => `<span><i style="background:${esc(z.color)}"></i>${esc(z.label)}</span>`).join('')}</div>` : '';
   const scorers = lead && lead.goals.length ? `<section class="card">
-    <div class="card-h"><h2>${esc(E.COMPS[league])} top scorers</h2></div>
+    <div class="card-h"><h2>${esc(E.compName(league))} top scorers</h2></div>
     <div class="rows">${lead.goals.slice(0, 10).map((p, i) => `<div class="row${p.teamId === E.TEAM ? ' me' : ''}">
       <span class="rk num">${i + 1}</span><span class="grow"><b>${esc(p.name)}</b><small>${esc(p.team)} · ${esc(p.apps)} apps · ${esc(p.assists || 0)} assists</small></span><b class="num big">${p.value}</b></div>`).join('')}</div>
   </section>` : '';
@@ -365,7 +513,7 @@ async function renderSquad(seq, opts) {
   view(loading());
   if (!M) await loadMatches();
   const comps = playedComps();
-  try { SQ = { comps, list: await E.squad(opts.fresh, comps.length ? comps : ['esp.1']) }; }
+  try { SQ = { comps, list: await E.squad(opts.fresh, comps.length ? comps : [dom()]) }; }
   catch (e) { if (seq === renderSeq) view(errBox(e.message)); return; }
   if (seq !== renderSeq) return;
   if (sqState.comp !== 'all' && !comps.includes(sqState.comp)) sqState.comp = 'all';
@@ -377,7 +525,7 @@ function drawSquad() {
   if (!SQ) return;
   const { comps, list } = SQ;
   const st = sqState;
-  const compTabs = [['all', 'All comps']].concat(comps.map(l => [l, SHORT[l]]));
+  const compTabs = [['all', 'All comps']].concat(comps.map(l => [l, SHORT(l)]));
   $('sqf').innerHTML = (comps.length > 1 ? seg(compTabs, st.comp, 'data-sqcomp') : '') +
     `<div class="chips">${POS_F.map(([k, l]) => `<button class="chip${st.pos === k ? ' on' : ''}" data-sqpos="${k}">${l}</button>`).join('')}</div>`;
 
@@ -416,7 +564,7 @@ const KIND = {
 let detailTab = 'momen';
 
 async function renderMatch(league, id, seq, opts) {
-  top(`<a class="back" href="#/" data-act="back" aria-label="Back">${icon('i-back')}</a><h1 class="sm">${esc(E.COMPS[league] || 'Match')}</h1>`);
+  top(`<a class="back" href="#/" data-act="back" aria-label="Back">${icon('i-back')}</a><h1 class="sm">${esc(E.compName(league) || 'Match')}</h1><button class="top-btn" data-act="share" aria-label="Share">${icon('i-share')}</button>`);
   if (!document.querySelector('.md-band')) view(loading());
   let s;
   try { s = await E.summary(league, id, opts.fresh); } catch (e) { if (seq === renderSeq) view(errBox(e.message)); return; }
@@ -425,7 +573,7 @@ async function renderMatch(league, id, seq, opts) {
   const pre = m.state === 'pre';
   const tabs = pre
     ? [['lineup', 'Line-ups'], ['form', 'Form']]
-    : [['momen', 'Events'], ['lineup', 'Line-ups'], ['stat', 'Stats'], ['form', 'Form']];
+    : [['momen', 'Events'], ...(s.commentary.length ? [['live', m.state === 'in' ? 'Live' : 'Feed']] : []), ['lineup', 'Line-ups'], ['stat', 'Stats'], ['form', 'Form']];
   if (!tabs.some(([k]) => k === detailTab)) detailTab = tabs[0][0];
 
   const goals = s.events.filter(e => /goal|pen|og/.test(e.kind) && e.kind !== 'penmiss' && !e.shootout);
@@ -445,7 +593,9 @@ async function renderMatch(league, id, seq, opts) {
         <div class="h-team">${crest(m.away, 60)}<b>${esc(m.away.name)}</b></div>
       </div>
       ${goals.length ? `<div class="h-goals"><ul>${gl('home')}</ul><ul class="r">${gl('away')}</ul></div>` : ''}
+      ${watchBtn(m)}
     </section>
+    <div id="pred">${predHTML(m)}</div>
     ${seg(tabs, detailTab, 'data-dtab')}
     <div id="dbody">${detailBody(s)}</div>
     ${info.length ? `<div class="info">${info.map(x => `<span>${x}</span>`).join('')}</div>` : ''}`);
@@ -454,6 +604,76 @@ async function renderMatch(league, id, seq, opts) {
     liveTimer = setInterval(() => { if (seq === renderSeq) render({ fresh: true }); }, 30000);
   }
   renderMatch.last = s;
+}
+
+// kartu tebak skor di detail laga
+function predHTML(m) {
+  const p = preds()[m.id];
+  if (canPredict(m)) {
+    const h = p ? p.h : null, a = p ? p.a : null;
+    const box = (side, v) => `<div class="pd-s"><button data-act="pred" data-side="${side}" data-d="-1" aria-label="Minus">−</button><b class="num">${v ?? '–'}</b><button data-act="pred" data-side="${side}" data-d="1" aria-label="Plus">+</button></div>`;
+    return `<section class="card pd"><div class="card-h"><h2>Predict the score</h2>${p ? `<button class="link" data-act="share-pred">${icon('i-share')}Share</button>` : ''}</div>
+      <div class="pd-row"><span class="pd-t">${crest(m.home, 26)}${esc(m.home.name)}</span>${box('h', h)}<i>–</i>${box('a', a)}<span class="pd-t r">${esc(m.away.name)}${crest(m.away, 26)}</span></div>
+      <p class="pd-n">${p ? 'Saved. You can change it until kick-off.' : 'Exact score = 3 pts, right result = 1 pt.'}</p></section>`;
+  }
+  if (!p) return '';
+  const pts = predPoints(p, m);
+  return `<div class="pd-done"><span>Your prediction <b class="num">${p.h}–${p.a}</b></span>${pts == null ? '<span class="tag">Locked</span>' : `<span class="tag pts p${pts}">+${pts} pt${pts === 1 ? '' : 's'}</span>`}</div>`;
+}
+function predStats() {
+  const all = Object.entries(preds()).filter(([, p]) => p.team === E.TEAM);
+  const done = all.map(([id, p]) => { const m = (M || []).find(x => x.id === id); return m ? predPoints(p, m) : null; }).filter(x => x != null);
+  return { n: done.length, pts: done.reduce((a, b) => a + b, 0), exact: done.filter(x => x === 3).length, right: done.filter(x => x >= 1).length, open: all.length - done.length };
+}
+
+// ikon kecil: gol, assist, kartu
+function badges(p) {
+  let h = '';
+  for (let i = 0; i < Math.min(p.goals, 4); i++) h += `<span class="bd g" title="Goal">${icon('i-ball')}</span>`;
+  if (p.og) h += `<span class="bd og" title="Own goal">${icon('i-ball')}</span>`;
+  if (p.assists) h += `<span class="bd a" title="Assist">A${p.assists > 1 ? p.assists : ''}</span>`;
+  if (p.rc) h += `<span class="cardk red" title="Red card"></span>`; else if (p.yc) h += `<span class="cardk yellow" title="Yellow card"></span>`;
+  return h ? `<span class="bds">${h}</span>` : '';
+}
+
+// formasi di lapangan. Pemain dibagi ke lini sesuai formasi (mis. 4-2-3-1), urut dari posisi:
+// kedalaman (bek → penyerang) lalu kiri → kanan. Kalau data tidak cocok, kembali ke daftar biasa.
+function depth(pos) {
+  const p = (pos || '').toUpperCase();
+  if (/^G/.test(p)) return 0;
+  if (/^(CD|CB|SW|D|LB|RB|LWB|RWB|WB)/.test(p)) return /WB/.test(p) ? 1.4 : 1;
+  if (/^DM/.test(p)) return 2;
+  if (/^(CM|M|LM|RM)/.test(p)) return 3;
+  if (/^AM/.test(p)) return 4;
+  if (/^(LW|RW|W)/.test(p)) return 4.5;
+  if (/^(F|CF|ST|S)/.test(p)) return 5;
+  return 3;
+}
+function lateral(pos) {
+  const p = (pos || '').toUpperCase();
+  // 0 sayap kiri, 1 tengah-kiri, 2 tengah, 3 tengah-kanan, 4 sayap kanan
+  if (/^L/.test(p)) return 0;
+  if (/^R/.test(p)) return 4;
+  if (/-L$/.test(p)) return 1;
+  if (/-R$/.test(p)) return 3;
+  return 2;
+}
+function pitchHTML(starters, formation, ours) {
+  const lines = String(formation || '').split('-').map(Number).filter(n => n > 0);
+  if (starters.length !== 11 || lines.reduce((a, b) => a + b, 0) !== 10) return '';
+  const gk = starters.find(p => depth(p.pos) === 0) || starters.slice().sort((a, b) => a.place - b.place)[0];
+  const rest = starters.filter(p => p !== gk).map((p, i) => ({ p, d: depth(p.pos), x: lateral(p.pos), i }))
+    .sort((a, b) => a.d - b.d || a.p.place - b.p.place);
+  const rows = [[{ p: gk }]];
+  let k = 0;
+  lines.forEach(n => {
+    // kiri → kanan; pemain tanpa sisi diisi di tengah
+    rows.push(rest.slice(k, k + n).sort((a, b) => a.x - b.x || a.p.place - b.p.place)); k += n;
+  });
+  const dot = p => `<div class="pl">
+    <span class="shirt${ours ? ' us' : ''}">${esc(p.num)}${p.out ? `<i class="so">${icon('i-sub')}</i>` : ''}</span>
+    <b>${esc(p.short || p.name)}</b>${badges(p)}</div>`;
+  return `<div class="pitch">${rows.slice().reverse().map(r => `<div class="pr">${r.map(x => dot(x.p)).join('')}</div>`).join('')}</div>`;
 }
 
 function detailBody(s) {
@@ -471,6 +691,13 @@ function detailBody(s) {
         <span class="min num">${esc(e.min)}</span><span class="mk">${mark}</span><span class="who">${sub}</span></div>`;
     }).join('')}</section>`;
   }
+  if (detailTab === 'live') {
+    if (!s.commentary.length) return `<div class="empty"><p>No commentary yet.</p></div>`;
+    return `<section class="card cm">${s.commentary.map(c => `<div class="cm-r${/goal|pen|og/.test(c.kind) && c.kind !== 'penmiss' ? ' is-goal' : ''}">
+      <span class="min num">${esc(c.min)}</span>
+      <span class="mk">${c.kind === 'yellow' || c.kind === 'red' ? `<span class="cardk ${c.kind}"></span>` : c.kind && KIND[c.kind] && KIND[c.kind][0] ? icon(KIND[c.kind][0]) : ''}</span>
+      <p>${esc(c.text)}</p></div>`).join('')}</section>`;
+  }
   if (detailTab === 'lineup') {
     if (!s.lineups.length || !s.lineups.some(l => l.players.some(p => p.starter))) {
       return `<div class="empty"><p>Line-ups usually appear about an hour before kick-off.</p></div>`;
@@ -480,10 +707,11 @@ function detailBody(s) {
       const t = l.side === 'home' ? m.home : m.away;
       const st = l.players.filter(p => p.starter).sort((a, b) => a.place - b.place);
       const bench = l.players.filter(p => !p.starter).sort((a, b) => (b.inn - a.inn) || (Number(a.num) - Number(b.num)));
-      const row = p => `<div class="lp"><span class="numdot">${esc(p.num)}</span><span class="grow">${esc(p.name)}</span>${p.starter ? `<small class="pos">${esc(p.pos)}</small>` : ''}${p.out ? `<span class="subk out" title="Subbed off">${icon('i-sub')}</span>` : p.inn ? `<span class="subk in" title="Subbed on">${icon('i-sub')}</span>` : ''}</div>`;
+      const row = p => `<div class="lp"><span class="numdot">${esc(p.num)}</span><span class="grow">${esc(p.name)}${p.inn && p.subMin ? ` <small>${esc(p.subMin)}</small>` : ''}</span>${badges(p)}${p.starter ? `<small class="pos">${esc(p.pos)}</small>` : ''}${p.out ? `<span class="subk out" title="Subbed off">${icon('i-sub')}</span>` : p.inn ? `<span class="subk in" title="Subbed on">${icon('i-sub')}</span>` : ''}</div>`;
+      const pitch = pitchHTML(st, l.formation, l.side === m.us);
       return `<section class="card">
         <div class="card-h">${crest(t, 24)}<h2>${esc(t.name)}</h2><span class="fm num">${esc(l.formation)}</span></div>
-        ${st.map(row).join('')}
+        ${pitch || st.map(row).join('')}
         ${bench.length ? `<h4 class="bench">Substitutes</h4>${bench.map(row).join('')}` : ''}
       </section>`;
     }).join('');
@@ -500,9 +728,12 @@ function detailBody(s) {
     return `<section class="card stats"><div class="st-h">${crest(m.home, 22)}<span></span>${crest(m.away, 22)}</div>${rows}</section>`;
   }
   // form
-  if (!s.form.length) return `<div class="empty"><p>Form not available yet.</p></div>`;
+  const series = s.series.length ? `<section class="card"><div class="card-h"><h2>Meetings this season</h2></div>
+    ${s.series.map(g => `<div class="row"><span class="dt sm"><b class="num">${fDnum.format(g.date)}</b><small>${esc(new Intl.DateTimeFormat('en-GB', { month: 'short' }).format(g.date))}</small></span>
+      <span class="grow"><b>${esc(g.home.name)} ${g.done ? `<span class="num">${g.home.score ?? ''}–${g.away.score ?? ''}</span>` : 'vs'} ${esc(g.away.name)}</b><small>${esc(g.comp)}</small></span></div>`).join('')}</section>` : '';
+  if (!s.form.length) return series || `<div class="empty"><p>Form not available yet.</p></div>`;
   const order = s.form.slice().sort((x, y) => (x.side === m.us ? -1 : 1) - (y.side === m.us ? -1 : 1));
-  return order.map(t => {
+  return series + order.map(t => {
     const team = t.side === 'home' ? m.home : m.away;
     return `<section class="card">
       <div class="card-h">${crest(team, 24)}<h2>${esc(team.name)}</h2><span class="form">${t.games.slice().reverse().map(g => resChip(g.res)).join('')}</span></div>
@@ -512,9 +743,125 @@ function detailBody(s) {
   }).join('');
 }
 
+// ---------- share kartu laga ----------
+async function shareCard(pred) {
+  const s = renderMatch.last; if (!s) return;
+  const m = s.match;
+  snack('Preparing image…');
+  const goals = s.events.filter(e => /goal|pen|og/.test(e.kind) && e.kind !== 'penmiss' && !e.shootout);
+  const p = preds()[m.id];
+  let opts;
+  if (pred && p) {
+    opts = { m, top: `${m.comp} · ${fDayLong.format(m.date)}`, tag: 'MY PREDICTION', mid: `${p.h}–${p.a}`, sub: m.tbd ? '' : `${time(m.date)} ${zone}`, foot: 'What\'s yours?' };
+  } else if (m.state === 'pre') {
+    opts = { m, top: `${m.comp} · ${fDayLong.format(m.date)}`, tag: 'MATCHDAY', mid: m.tbd ? 'TBC' : time(m.date), sub: zone, foot: s.venue || '' };
+  } else {
+    const st = m.state === 'in' ? `LIVE ${m.clock || ''}`.trim() : (pensText(m) || 'Full time');
+    opts = { m, top: `${m.comp} · ${fDayLong.format(m.date)}`, mid: `${m.home.score ?? 0}–${m.away.score ?? 0}`, sub: st, goals, foot: s.venue || '' };
+  }
+  try {
+    const blob = await drawCard(opts);
+    const name = `${m.home.name}-${m.away.name}`.toLowerCase().replace(/[^a-z0-9]+/g, '-') + '.png';
+    const r = await shareBlob(blob, name, `${m.home.name} vs ${m.away.name}`);
+    if (r === 'saved') snack('Image saved');
+  } catch { snack('Could not create image'); }
+}
+
+// ---------- pilih klub ----------
+let PICK = [];
+async function renderPicker(league, seq) {
+  const first = !club;
+  top(first ? `<div class="brand"><span class="mark">${icon('i-ball')}</span><span class="wm">matchday</span></div>`
+    : `<a class="back" href="#/" data-act="back" aria-label="Back">${icon('i-back')}</a><h1 class="sm">Choose your club</h1>`);
+  const lg = E.LEAGUES.find(l => l.id === league);
+  if (!lg) {
+    const rec = recentClubs().filter(c => !club || c.id !== club.id);
+    view(`${first ? `<div class="intro"><h2>Pick your club</h2><p>Fixtures, live scores, line-ups, stats and standings for the team you support.</p></div>` : ''}
+      ${rec.length ? `<h3 class="month">Recent</h3><section class="card list">${rec.map(c => `<a class="row pick" href="#/" data-act="pick" data-id="${esc(c.id)}">${crest(c, 30)}<span class="grow"><b>${esc(c.full || c.name)}</b><small>${esc(E.compName(c.league))}</small></span>${icon('i-right', 'chev')}</a>`).join('')}</section>` : ''}
+      <h3 class="month">Leagues</h3>
+      <section class="card list">${E.LEAGUES.map(l => `<button class="row pick" data-pick-league="${l.id}"><span class="grow"><b>${esc(l.name)}</b><small>${esc(l.country)}</small></span>${icon('i-right', 'chev')}</button>`).join('')}</section>`);
+    PICK = rec;
+    return;
+  }
+  view(`<div class="pick-h"><button class="chip" data-pick-league="">${icon('i-back')}All leagues</button><b>${esc(lg.name)}</b></div>${loading()}`);
+  let list;
+  try { list = await E.teams(lg.id); } catch (e) { if (seq === renderSeq) view(errBox(e.message)); return; }
+  if (seq !== renderSeq) return;
+  PICK = list;
+  view(`<div class="pick-h"><button class="chip" data-pick-league="">${icon('i-back')}All leagues</button><b>${esc(lg.name)}</b></div>
+    <input class="search" id="q" type="search" placeholder="Search club" autocomplete="off">
+    <div class="clubs" id="clubs">${list.map(c => `<button class="club${club && club.id === c.id ? ' on' : ''}" data-act="pick" data-id="${esc(c.id)}" data-n="${esc((c.full + ' ' + c.name + ' ' + c.abbr).toLowerCase())}">${crest(c, 44)}<span>${esc(c.name)}</span></button>`).join('')}</div>`);
+  $('q').addEventListener('input', ev => {
+    const q = ev.target.value.trim().toLowerCase();
+    document.querySelectorAll('#clubs .club').forEach(b => { b.hidden = q && !b.dataset.n.includes(q); });
+  });
+}
+
+// ---------- pengaturan ----------
+function renderSettings() {
+  top(`<a class="back" href="#/" data-act="back" aria-label="Back">${icon('i-back')}</a><h1 class="sm">Settings</h1>`);
+  const ics = icsUrl();
+  view(`<h3 class="month">Club</h3>
+    <section class="card list"><a class="row pick" href="#/klub">${crest(E.CLUB, 34)}<span class="grow"><b>${esc(E.CLUB.full || E.CLUB.name)}</b><small>${esc(([dom(), ...Object.keys(E.COMPS).filter(l => l !== dom() && l !== 'club.friendly' && (M || []).some(m => m.league === l))]).map(SHORT).join(' · '))}</small></span><span class="link">Change</span></a></section>
+    <h3 class="month">Appearance</h3>
+    <section class="card list">${Object.entries(THEMES).map(([k, [ic, label]]) => `<button class="row pick" data-act="set-theme" data-theme="${k}">${icon(ic)}<span class="grow"><b>${label.replace('Theme: ', '').replace(/^./, c => c.toUpperCase())}</b></span>${getTheme() === k ? icon('i-check', 'ok') : ''}</button>`).join('')}</section>
+    ${(() => { const st = predStats(); return st.n || st.open ? `<h3 class="month">Predictions</h3>
+    <section class="card"><div class="kpis"><div><b class="num">${st.pts}</b><small>Points</small></div><div><b class="num">${st.n}</b><small>Played</small></div><div><b class="num">${st.exact}</b><small>Exact</small></div><div><b class="num">${st.right}</b><small>Right result</small></div></div></section>` : ''; })()}
+    ${notifSection()}
+    <h3 class="month">Watch</h3>
+    <section class="card list"><button class="row pick" data-act="set-watch">${icon('i-play')}<span class="grow"><b>Streaming link</b><small>${getWatch() ? esc(getWatch()) : 'Shown as a "Watch" button when a match is about to start'}</small></span><span class="link">${getWatch() ? 'Edit' : 'Add'}</span></button></section>
+    <h3 class="month">Calendar</h3>
+    <section class="card list">${ics ? `<button class="row pick" data-act="copy-ics">${icon('i-copy')}<span class="grow"><b>Copy calendar link</b><small>Auto-updating subscription</small></span></button>` : ''}
+      <button class="row pick" data-act="dl-ics">${icon('i-plus-cal')}<span class="grow"><b>Save fixtures as .ics</b><small>One-time import into any calendar app</small></span></button></section>
+    <p class="note">Matchday v${VERSION} · Data from ESPN's public API (unofficial). Not affiliated with any club or league.</p>`);
+}
+
+function notifSection() {
+  if (!PUSH_API) return '';
+  const st = notifState();
+  let body;
+  if (!pushSupported()) {
+    body = `<div class="row"><span class="grow"><b>Not available here</b><small>${isIOS() && !isStandalone() ? 'On iPhone, first add Matchday to your Home Screen (Share → Add to Home Screen), then open it from there.' : 'This browser does not support push notifications.'}</small></span></div>`;
+  } else if (!st) {
+    body = `<button class="row pick" data-act="notif-on">${icon('i-bell')}<span class="grow"><b>Turn on notifications</b><small>Goals, line-ups, kick-off and full time for ${esc(short())}</small></span><span class="link">Turn on</span></button>`;
+  } else {
+    body = NOTIF_TYPES.map(([k, label, sub]) => `<button class="row pick" data-act="notif-pref" data-k="${k}"><span class="grow"><b>${label}</b>${sub ? `<small>${sub}</small>` : ''}</span><span class="sw${st.prefs[k] ? ' on' : ''}" role="switch" aria-checked="${!!st.prefs[k]}"></span></button>`).join('') +
+      `<button class="row pick" data-act="notif-test">${icon('i-bell')}<span class="grow"><b>Send a test notification</b></span></button>
+       <button class="row pick" data-act="notif-off"><span class="grow"><b class="danger">Turn off notifications</b></span></button>`;
+  }
+  return `<h3 class="month">Notifications</h3><section class="card list">${body}</section>`;
+}
+
+// ---------- ekspor .ics (sekali impor) ----------
+function downloadIcs() {
+  if (!M || !M.length) { snack('No fixtures loaded yet'); return; }
+  const z = d => new Date(d).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+  const ics = s => String(s).replace(/\\/g, '\\\\').replace(/[;,]/g, c => '\\' + c).replace(/\n/g, '\\n');
+  const L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//matchday//EN', 'CALSCALE:GREGORIAN', `X-WR-CALNAME:${ics(short())} · Matchday`];
+  const now = z(Date.now());
+  M.filter(m => m.state !== 'post').forEach(m => {
+    L.push('BEGIN:VEVENT', `UID:espn-${m.id}@matchday`, `DTSTAMP:${now}`);
+    if (m.tbd) {
+      const d = new Date(m.date), d2 = new Date(m.date + 864e5), f = x => x.toISOString().slice(0, 10).replace(/-/g, '');
+      L.push(`DTSTART;VALUE=DATE:${f(d)}`, `DTEND;VALUE=DATE:${f(d2)}`);
+    } else L.push(`DTSTART:${z(m.date)}`, `DTEND:${z(m.date + 115 * 60000)}`);
+    L.push(`SUMMARY:⚽ ${ics(m.home.full || m.home.name)} vs ${ics(m.away.full || m.away.name)}${m.tbd ? ' (time TBC)' : ''}`,
+      `DESCRIPTION:${ics(m.comp)}`);
+    if (m.venue) L.push(`LOCATION:${ics(m.venue)}`);
+    if (!m.tbd) L.push('BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:Kick-off in 1 hour', 'TRIGGER:-PT1H', 'END:VALARM');
+    L.push('END:VEVENT');
+  });
+  L.push('END:VCALENDAR');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([L.join('\r\n') + '\r\n'], { type: 'text/calendar' }));
+  a.download = `${short().toLowerCase().replace(/[^a-z0-9]+/g, '-')}-matchday.ics`;
+  document.body.appendChild(a); a.click(); a.remove();
+  snack('Calendar file saved');
+}
+
 // ---------- event ----------
 document.addEventListener('click', e => {
-  const t = e.target.closest('[data-tab],[data-league],[data-dtab],[data-act],[data-sqcomp],[data-sqpos],[data-sqsort]');
+  const t = e.target.closest('[data-tab],[data-league],[data-dtab],[data-act],[data-sqcomp],[data-sqpos],[data-sqsort],[data-pick-league]');
   if (!t) return;
   if (t.dataset.tab) { location.replace('#/jadwal' + (t.dataset.tab === 'hasil' ? '/hasil' : '')); return; }
   if (t.dataset.league) { location.replace('#/klasemen/' + t.dataset.league); return; }
@@ -534,6 +881,42 @@ document.addEventListener('click', e => {
   }
   const act = t.dataset.act;
   if (act === 'retry') { render({ fresh: true }); }
+  if (act === 'pred') {
+    const m = renderMatch.last && renderMatch.last.match; if (!m || !canPredict(m)) return;
+    const p = preds()[m.id] || { h: 0, a: 0 };
+    const v = { h: p.h, a: p.a };
+    v[t.dataset.side] = Math.max(0, Math.min(15, v[t.dataset.side] + Number(t.dataset.d)));
+    savePred(m, v.h, v.a);
+    $('pred').innerHTML = predHTML(m);
+    return;
+  }
+  if (act === 'share' || act === 'share-pred') { shareCard(act === 'share-pred'); return; }
+  if (act === 'notif-on') {
+    snack('Turning on…');
+    notifOn().then(() => { snack('Notifications on'); renderSettings(); }).catch(err => snack(/denied/i.test(err.message) ? 'Notifications are blocked in browser settings' : 'Could not turn on: ' + err.message));
+    return;
+  }
+  if (act === 'notif-off') { notifOff().then(() => { snack('Notifications off'); renderSettings(); }); return; }
+  if (act === 'notif-test') { const st = notifState(); st && pushPost('/test', { endpoint: st.endpoint }).then(() => snack('Sent')).catch(() => snack('Could not send')); return; }
+  if (act === 'notif-pref') {
+    const st = notifState(); if (!st) return;
+    const prefs = { ...st.prefs, [t.dataset.k]: !st.prefs[t.dataset.k] };
+    try { localStorage.setItem(NOTIF_KEY, JSON.stringify({ ...st, prefs })); } catch { /* abaikan */ }
+    renderSettings();
+    notifOn(prefs).catch(() => snack('Could not save, try again'));
+    return;
+  }
+  if (act === 'watch') { e.preventDefault(); window.open(getWatch(), '_blank', 'noopener'); return; }
+  if (act === 'set-watch') {
+    const v = prompt('Link to open when a match is on (e.g. https://www.vidio.com/live). Leave empty to remove.', getWatch());
+    if (v !== null) {
+      const u = v.trim();
+      if (u && !/^https?:\/\//i.test(u)) { snack('Link must start with https://'); return; }
+      try { u ? localStorage.setItem('md_watch', u) : localStorage.removeItem('md_watch'); } catch { /* abaikan */ }
+      renderSettings();
+    }
+  }
+  if (act === 'set-theme') { applyTheme(t.dataset.theme); renderSettings(); }
   if (act === 'theme') {
     const order = ['system', 'light', 'dark'];
     const next = order[(order.indexOf(getTheme()) + 1) % 3];
@@ -543,7 +926,14 @@ document.addEventListener('click', e => {
   }
   if (act === 'back') { e.preventDefault(); if (history.length > 1 && sessionStorage.getItem('md_nav')) history.back(); else location.replace('#/'); }
   if (act === 'copy-ics') {
-    navigator.clipboard.writeText(ICS_URL).then(() => snack('Calendar link copied'), () => snack(ICS_URL));
+    navigator.clipboard.writeText(icsUrl()).then(() => snack('Calendar link copied'), () => snack(icsUrl()));
+  }
+  if (act === 'dl-ics') downloadIcs();
+  if ('pickLeague' in t.dataset) { location.replace('#/klub' + (t.dataset.pickLeague ? '/' + t.dataset.pickLeague : '')); return; }
+  if (act === 'pick') {
+    e.preventDefault();
+    const c = PICK.find(x => x.id === t.dataset.id) || recentClubs().find(x => x.id === t.dataset.id);
+    if (c) { useClub(c); snack(`Following ${c.full || c.name}`); location.hash = '#/'; render(); }
   }
 });
 

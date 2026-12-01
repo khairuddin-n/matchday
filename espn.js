@@ -7,14 +7,59 @@ const HOSTS = ['https://site.web.api.espn.com', 'https://site.api.espn.com'];
 let hostIdx = 0;
 const BASE = '/apis/site/v2/sports/soccer';
 const BASE2 = '/apis/v2/sports/soccer';
-export const TEAM = '83';               // FC Barcelona di ESPN
-export const COMPS = {
-  'esp.1': 'La Liga',
-  'uefa.champions': 'Champions League',
-  'esp.copa_del_rey': 'Copa del Rey',
-  'esp.super_cup': 'Supercopa',
-  'club.friendly': 'Friendly'
+// ---------- klub & kompetisi ----------
+// Liga yang bisa dipilih. cups: piala domestik; cont: kompetisi antarklub regional.
+// Slug yang salah/tidak dipakai tim cukup gagal diam-diam (schedule kosong).
+const UEFA = ['uefa.champions', 'uefa.europa', 'uefa.europa.conf'];
+export const LEAGUES = [
+  { id: 'eng.1', name: 'Premier League', country: 'England', cups: ['eng.fa', 'eng.league_cup', 'eng.charity'], cont: UEFA },
+  { id: 'esp.1', name: 'La Liga', country: 'Spain', cups: ['esp.copa_del_rey', 'esp.super_cup'], cont: UEFA },
+  { id: 'ita.1', name: 'Serie A', country: 'Italy', cups: ['ita.coppa_italia', 'ita.super_cup'], cont: UEFA },
+  { id: 'ger.1', name: 'Bundesliga', country: 'Germany', cups: ['ger.dfb_pokal', 'ger.super_cup'], cont: UEFA },
+  { id: 'fra.1', name: 'Ligue 1', country: 'France', cups: ['fra.coupe_de_france', 'fra.super_cup'], cont: UEFA },
+  { id: 'ned.1', name: 'Eredivisie', country: 'Netherlands', cups: ['ned.cup'], cont: UEFA },
+  { id: 'por.1', name: 'Liga Portugal', country: 'Portugal', cups: ['por.taca.portugal'], cont: UEFA },
+  { id: 'sco.1', name: 'Premiership', country: 'Scotland', cups: ['sco.tennents', 'sco.cis'], cont: UEFA },
+  { id: 'tur.1', name: 'Süper Lig', country: 'Türkiye', cups: ['tur.cup'], cont: UEFA },
+  { id: 'eng.2', name: 'Championship', country: 'England', cups: ['eng.fa', 'eng.league_cup'], cont: [] },
+  { id: 'idn.1', name: 'Super League', country: 'Indonesia', cups: [], cont: ['afc.champions', 'afc.cup'] },
+  { id: 'ksa.1', name: 'Saudi Pro League', country: 'Saudi Arabia', cups: ['ksa.kings.cup'], cont: ['afc.champions'] },
+  { id: 'usa.1', name: 'MLS', country: 'USA', cups: ['usa.open'], cont: ['concacaf.champions', 'concacaf.leagues.cup'] },
+  { id: 'bra.1', name: 'Brasileirão', country: 'Brazil', cups: ['bra.copa_do_brazil'], cont: ['conmebol.libertadores', 'conmebol.sudamericana'] },
+  { id: 'arg.1', name: 'Liga Profesional', country: 'Argentina', cups: [], cont: ['conmebol.libertadores', 'conmebol.sudamericana'] }
+];
+const NAMES = {
+  'eng.fa': ['FA Cup', 'FA Cup'], 'eng.league_cup': ['EFL Cup', 'EFL Cup'], 'eng.charity': ['Community Shield', 'Shield'],
+  'esp.copa_del_rey': ['Copa del Rey', 'Copa'], 'esp.super_cup': ['Supercopa', 'Supercopa'],
+  'ita.coppa_italia': ['Coppa Italia', 'Coppa'], 'ita.super_cup': ['Supercoppa', 'Supercoppa'],
+  'ger.dfb_pokal': ['DFB-Pokal', 'Pokal'], 'ger.super_cup': ['Supercup', 'Supercup'],
+  'fra.coupe_de_france': ['Coupe de France', 'Coupe'], 'fra.super_cup': ['Trophée des Champions', 'TdC'],
+  'ned.cup': ['KNVB Cup', 'KNVB'], 'por.taca.portugal': ['Taça de Portugal', 'Taça'],
+  'sco.tennents': ['Scottish Cup', 'Cup'], 'sco.cis': ['League Cup', 'League Cup'], 'tur.cup': ['Turkish Cup', 'Cup'],
+  'ksa.kings.cup': ["King's Cup", "King's Cup"], 'usa.open': ['US Open Cup', 'Open Cup'], 'bra.copa_do_brazil': ['Copa do Brasil', 'Copa'],
+  'uefa.champions': ['Champions League', 'UCL'], 'uefa.europa': ['Europa League', 'UEL'], 'uefa.europa.conf': ['Conference League', 'UECL'],
+  'afc.champions': ['AFC Champions League', 'ACL'], 'afc.cup': ['AFC Champions League Two', 'ACL2'],
+  'concacaf.champions': ['Concacaf Champions Cup', 'CCC'], 'concacaf.leagues.cup': ['Leagues Cup', 'Leagues Cup'],
+  'conmebol.libertadores': ['Libertadores', 'Libertadores'], 'conmebol.sudamericana': ['Sudamericana', 'Sudamericana'],
+  'club.friendly': ['Friendly', 'Friendly']
 };
+LEAGUES.forEach(l => { NAMES[l.id] = [l.name, l.name]; });
+// kompetisi yang punya tabel klasemen
+export const hasTable = l => LEAGUES.some(x => x.id === l) || /^(uefa\.(champions|europa|europa\.conf)|afc\.|conmebol\.)/.test(l);
+export const compName = l => (NAMES[l] || [])[0] || '';
+export const compShort = l => (NAMES[l] || [])[1] || compName(l);
+
+// Klub aktif. Default Barça (pengguna lama tidak perlu memilih ulang).
+export const DEFAULT_CLUB = { id: '83', league: 'esp.1', name: 'Barcelona', full: 'FC Barcelona', abbr: 'BAR', logo: 'https://a.espncdn.com/i/teamlogos/soccer/500/83.png', color: 'a50044', alt: '004d98' };
+export let TEAM = DEFAULT_CLUB.id;
+export let CLUB = DEFAULT_CLUB;
+export let COMPS = {};
+export function setClub(c) {
+  CLUB = c; TEAM = String(c.id);
+  const lg = LEAGUES.find(l => l.id === c.league) || { cups: [], cont: [] };
+  COMPS = Object.fromEntries([c.league, ...lg.cups, ...lg.cont, 'club.friendly'].map(l => [l, compName(l) || l]));
+}
+setClub(DEFAULT_CLUB);
 
 // ---------- fetch + cache lokal ----------
 const LS = 'md:';
@@ -89,7 +134,7 @@ export function normEvent(e, league) {
   }
   const tbd = e.timeValid === false || c.timeValid === false || /TBD/i.test(st.shortDetail || '');
   return {
-    id: String(e.id), league, comp: COMPS[league] || (e.league && e.league.name) || '',
+    id: String(e.id), league, comp: COMPS[league] || compName(league) || (e.league && e.league.name) || '',
     date: Date.parse(e.date || c.date), tbd, state,
     status: st.name || '', detail: st.shortDetail || st.detail || '',
     clock: (c.status || e.status || {}).displayClock || '',
@@ -126,6 +171,10 @@ const EVENT_KIND = [
   [/goal/i, 'goal'], [/red card/i, 'red'], [/yellow card/i, 'yellow'], [/substitution/i, 'sub'], [/var/i, 'var']
 ];
 
+// cadangan kalau komentar tidak membawa jenis kejadian
+const textKind = t => (/^own goal/i.test(t) ? 'og' : /^goal!/i.test(t) ? 'goal' : /^penalty (missed|saved)/i.test(t) ? 'penmiss'
+  : /second yellow|red card/i.test(t) ? 'red' : /yellow card/i.test(t) ? 'yellow' : /^substitution/i.test(t) ? 'sub' : /^var /i.test(t) ? 'var' : '');
+
 export async function summary(league, id, fresh) {
   const d = await get(`${BASE}/${league}/summary?event=${id}`, fresh ? 0 : 20000);
   const hc = (d.header && d.header.competitions && d.header.competitions[0]) || {};
@@ -146,12 +195,19 @@ export async function summary(league, id, fresh) {
   const lineups = (d.rosters || []).map(r => ({
     side: ids[String(r.team && r.team.id)] || (r.homeAway === 'home' ? 'home' : 'away'),
     formation: r.formation || '',
-    players: (r.roster || []).map(p => ({
-      name: (p.athlete && (p.athlete.displayName || p.athlete.fullName)) || '',
-      num: p.jersey || '', pos: (p.position && p.position.abbreviation) || '',
-      starter: !!p.starter, place: Number(p.formationPlace) || 99,
-      inn: !!p.subbedIn, out: !!p.subbedOut
-    }))
+    players: (r.roster || []).map(p => {
+      const st = Object.fromEntries((p.stats || []).map(x => [x.name, Number(x.value ?? x.displayValue) || 0]));
+      const subAt = ((p.plays || []).find(x => x.substitution) || {}).clock;
+      return {
+        name: (p.athlete && (p.athlete.displayName || p.athlete.fullName)) || '',
+        short: (p.athlete && (p.athlete.lastName || p.athlete.shortName || p.athlete.displayName)) || '',
+        num: p.jersey || '', pos: (p.position && p.position.abbreviation) || '',
+        starter: !!p.starter, place: Number(p.formationPlace) || 99,
+        inn: !!p.subbedIn, out: !!p.subbedOut, subMin: (subAt && subAt.displayValue) || '',
+        goals: st.totalGoals || 0, assists: st.goalAssists || 0, yc: st.yellowCards || 0, rc: st.redCards || 0,
+        og: st.ownGoals || 0, saves: st.saves || 0, shots: st.totalShots || 0
+      };
+    })
   })).filter(r => r.players.length);
 
   const statMap = t => Object.fromEntries((t.statistics || []).map(s => [s.name, s.displayValue]));
@@ -169,9 +225,25 @@ export async function summary(league, id, fresh) {
     }))
   })).filter(t => t.side);
 
+  const commentary = (d.commentary || []).map(c => ({
+    seq: Number(c.sequence) || 0, min: (c.time && c.time.displayValue) || '', text: c.text || '',
+    kind: ((EVENT_KIND.find(([re]) => re.test((c.play && c.play.type && c.play.type.text) || '')) || [])[1]) || textKind(c.text || '')
+  })).filter(c => c.text).sort((a, b) => b.seq - a.seq);
+
+  // pertemuan kedua tim musim ini
+  const series = (d.seasonseries || []).flatMap(x => x.events || []).map(e => {
+    const cs = e.competitors || [];
+    const h = cs.find(c => c.homeAway === 'home') || cs[0] || {}, a = cs.find(c => c.homeAway === 'away') || cs[1] || {};
+    const st = e.statusType || (e.status && e.status.type) || {};
+    return {
+      id: String(e.id || ''), date: Date.parse(e.date), comp: e.competitionName || '', done: st.state === 'post' || !!st.completed,
+      home: side(h), away: side(a)
+    };
+  }).filter(e => !isNaN(e.date) && e.id !== String(id)).sort((a, b) => b.date - a.date);
+
   const gi = d.gameInfo || {};
   return {
-    match: m, events, lineups, stats, form,
+    match: m, events, lineups, stats, form, commentary, series, news: articles(d.news),
     venue: (gi.venue && gi.venue.fullName) || m.venue,
     city: (gi.venue && gi.venue.address && gi.venue.address.city) || '',
     attendance: gi.attendance || 0,
@@ -215,11 +287,12 @@ export async function leaders(league, fresh) {
 // ---------- skuad ----------
 // leagues: kompetisi yang statistiknya dijumlahkan. Hanya kirim kompetisi yang sudah dimainkan
 // musim ini: roster kompetisi yang belum mulai (mis. Copa) berisi statistik musim lalu.
-// Daftar pemain selalu dari roster La Liga (skuad terkini).
-export async function squad(fresh, leagues = ['esp.1']) {
+// Daftar pemain selalu dari roster liga domestik (skuad terkini).
+export async function squad(fresh, leagues = [CLUB.league]) {
   const age = fresh ? 0 : 6 * 60 * 60 * 1000;
-  const base = await get(`${BASE}/esp.1/teams/${TEAM}/roster`, age);
-  const extra = await Promise.all(leagues.filter(l => l !== 'esp.1').map(l =>
+  const dom = CLUB.league;
+  const base = await get(`${BASE}/${dom}/teams/${TEAM}/roster`, age);
+  const extra = await Promise.all(leagues.filter(l => l !== dom).map(l =>
     get(`${BASE}/${l}/teams/${TEAM}/roster`, age).then(d => [l, d]).catch(() => [l, null])));
   const statsOf = a => {
     const cats = {};
@@ -227,7 +300,7 @@ export async function squad(fresh, leagues = ['esp.1']) {
     return { apps: Number(cats.appearances) || 0, goals: Number(cats.totalGoals) || 0, assists: Number(cats.goalAssists) || 0 };
   };
   const per = {};   // id pemain → { liga: stats }
-  if (leagues.includes('esp.1')) (base.athletes || []).forEach(a => { (per[a.id] = per[a.id] || {})['esp.1'] = statsOf(a); });
+  if (leagues.includes(dom)) (base.athletes || []).forEach(a => { (per[a.id] = per[a.id] || {})[dom] = statsOf(a); });
   extra.forEach(([l, d]) => d && (d.athletes || []).forEach(a => { (per[a.id] = per[a.id] || {})[l] = statsOf(a); }));
   return (base.athletes || []).map(a => {
     const by = per[a.id] || {};
@@ -239,4 +312,33 @@ export async function squad(fresh, leagues = ['esp.1']) {
       injured: (a.injuries || []).length > 0
     };
   });
+}
+
+// ---------- daftar klub satu liga (untuk memilih klub) ----------
+const hex = c => (/^[0-9a-f]{6}$/i.test(c || '') ? c.toLowerCase() : '');
+export async function teams(league) {
+  const d = await get(`${BASE}/${league}/teams`, 7 * 24 * 3600 * 1000);
+  const list = (((d.sports || [])[0] || {}).leagues || [])[0] || {};
+  return (list.teams || []).map(x => x.team || x).map(t => ({
+    id: String(t.id), league, name: t.shortDisplayName || t.displayName || t.name || '',
+    full: t.displayName || t.name || '', abbr: t.abbreviation || '', logo: logoOf(t),
+    color: hex(t.color), alt: hex(t.alternateColor)
+  })).filter(t => t.id && t.name).sort((a, b) => a.name.localeCompare(b.name));
+}
+
+// ---------- berita ----------
+function articles(n) {
+  return (((n && n.articles) || n) || []).filter(a => a && a.headline).map(a => ({
+    title: a.headline, text: a.description || '', date: Date.parse(a.published || a.lastModified) || 0,
+    img: ((a.images || [])[0] || {}).url || '',
+    url: (a.links && a.links.web && a.links.web.href) || '',
+    teams: (a.categories || []).map(c => String(c.teamId || (c.team && c.team.id) || '')).filter(Boolean)
+  })).filter(a => a.url);
+}
+export async function news(fresh) {
+  const d = await get(`${BASE}/${CLUB.league}/news?team=${TEAM}&limit=12`, fresh ? 0 : 30 * 60 * 1000);
+  const all = articles(d);
+  // kalau ESPN mengabaikan ?team=, ambil yang ditandai untuk klub ini saja
+  const mine = all.filter(a => a.teams.includes(TEAM));
+  return (mine.length ? mine : all.filter(a => !a.teams.length || a.teams.includes(TEAM))).sort((a, b) => b.date - a.date);
 }
