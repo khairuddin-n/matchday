@@ -3,7 +3,7 @@
 const VERSION = '1.3.0';
 const CACHE = 'md-' + VERSION;
 const IMG = 'md-img';
-const SHELL = ['./', 'index.html', 'app.css?v=' + VERSION, 'app.js?v=' + VERSION, 'espn.js', 'manifest.webmanifest', 'icons/logo.svg', 'icons/icon-192.png'];
+const SHELL = ['./', 'index.html', 'app.css?v=' + VERSION, 'app.js?v=' + VERSION, 'espn.js', 'share.js', 'manifest.webmanifest', 'icons/logo.svg', 'icons/icon-192.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
