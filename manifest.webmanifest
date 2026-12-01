@@ -1,7 +1,7 @@
 {
   "name": "Matchday",
   "short_name": "Matchday",
-  "description": "FC Barcelona fixtures, live scores, line-ups, stats and standings.",
+  "description": "Your club's fixtures, live scores, line-ups, stats and standings.",
   "lang": "en",
   "start_url": "./#/",
   "scope": "./",
