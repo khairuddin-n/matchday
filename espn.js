@@ -171,6 +171,10 @@ const EVENT_KIND = [
   [/goal/i, 'goal'], [/red card/i, 'red'], [/yellow card/i, 'yellow'], [/substitution/i, 'sub'], [/var/i, 'var']
 ];
 
+// cadangan kalau komentar tidak membawa jenis kejadian
+const textKind = t => (/^own goal/i.test(t) ? 'og' : /^goal!/i.test(t) ? 'goal' : /^penalty (missed|saved)/i.test(t) ? 'penmiss'
+  : /second yellow|red card/i.test(t) ? 'red' : /yellow card/i.test(t) ? 'yellow' : /^substitution/i.test(t) ? 'sub' : /^var /i.test(t) ? 'var' : '');
+
 export async function summary(league, id, fresh) {
   const d = await get(`${BASE}/${league}/summary?event=${id}`, fresh ? 0 : 20000);
   const hc = (d.header && d.header.competitions && d.header.competitions[0]) || {};
@@ -191,12 +195,19 @@ export async function summary(league, id, fresh) {
   const lineups = (d.rosters || []).map(r => ({
     side: ids[String(r.team && r.team.id)] || (r.homeAway === 'home' ? 'home' : 'away'),
     formation: r.formation || '',
-    players: (r.roster || []).map(p => ({
-      name: (p.athlete && (p.athlete.displayName || p.athlete.fullName)) || '',
-      num: p.jersey || '', pos: (p.position && p.position.abbreviation) || '',
-      starter: !!p.starter, place: Number(p.formationPlace) || 99,
-      inn: !!p.subbedIn, out: !!p.subbedOut
-    }))
+    players: (r.roster || []).map(p => {
+      const st = Object.fromEntries((p.stats || []).map(x => [x.name, Number(x.value ?? x.displayValue) || 0]));
+      const subAt = ((p.plays || []).find(x => x.substitution) || {}).clock;
+      return {
+        name: (p.athlete && (p.athlete.displayName || p.athlete.fullName)) || '',
+        short: (p.athlete && (p.athlete.lastName || p.athlete.shortName || p.athlete.displayName)) || '',
+        num: p.jersey || '', pos: (p.position && p.position.abbreviation) || '',
+        starter: !!p.starter, place: Number(p.formationPlace) || 99,
+        inn: !!p.subbedIn, out: !!p.subbedOut, subMin: (subAt && subAt.displayValue) || '',
+        goals: st.totalGoals || 0, assists: st.goalAssists || 0, yc: st.yellowCards || 0, rc: st.redCards || 0,
+        og: st.ownGoals || 0, saves: st.saves || 0, shots: st.totalShots || 0
+      };
+    })
   })).filter(r => r.players.length);
 
   const statMap = t => Object.fromEntries((t.statistics || []).map(s => [s.name, s.displayValue]));
@@ -214,9 +225,25 @@ export async function summary(league, id, fresh) {
     }))
   })).filter(t => t.side);
 
+  const commentary = (d.commentary || []).map(c => ({
+    seq: Number(c.sequence) || 0, min: (c.time && c.time.displayValue) || '', text: c.text || '',
+    kind: ((EVENT_KIND.find(([re]) => re.test((c.play && c.play.type && c.play.type.text) || '')) || [])[1]) || textKind(c.text || '')
+  })).filter(c => c.text).sort((a, b) => b.seq - a.seq);
+
+  // pertemuan kedua tim musim ini
+  const series = (d.seasonseries || []).flatMap(x => x.events || []).map(e => {
+    const cs = e.competitors || [];
+    const h = cs.find(c => c.homeAway === 'home') || cs[0] || {}, a = cs.find(c => c.homeAway === 'away') || cs[1] || {};
+    const st = e.statusType || (e.status && e.status.type) || {};
+    return {
+      id: String(e.id || ''), date: Date.parse(e.date), comp: e.competitionName || '', done: st.state === 'post' || !!st.completed,
+      home: side(h), away: side(a)
+    };
+  }).filter(e => !isNaN(e.date) && e.id !== String(id)).sort((a, b) => b.date - a.date);
+
   const gi = d.gameInfo || {};
   return {
-    match: m, events, lineups, stats, form,
+    match: m, events, lineups, stats, form, commentary, series, news: articles(d.news),
     venue: (gi.venue && gi.venue.fullName) || m.venue,
     city: (gi.venue && gi.venue.address && gi.venue.address.city) || '',
     attendance: gi.attendance || 0,
@@ -297,4 +324,21 @@ export async function teams(league) {
     full: t.displayName || t.name || '', abbr: t.abbreviation || '', logo: logoOf(t),
     color: hex(t.color), alt: hex(t.alternateColor)
   })).filter(t => t.id && t.name).sort((a, b) => a.name.localeCompare(b.name));
+}
+
+// ---------- berita ----------
+function articles(n) {
+  return (((n && n.articles) || n) || []).filter(a => a && a.headline).map(a => ({
+    title: a.headline, text: a.description || '', date: Date.parse(a.published || a.lastModified) || 0,
+    img: ((a.images || [])[0] || {}).url || '',
+    url: (a.links && a.links.web && a.links.web.href) || '',
+    teams: (a.categories || []).map(c => String(c.teamId || (c.team && c.team.id) || '')).filter(Boolean)
+  })).filter(a => a.url);
+}
+export async function news(fresh) {
+  const d = await get(`${BASE}/${CLUB.league}/news?team=${TEAM}&limit=12`, fresh ? 0 : 30 * 60 * 1000);
+  const all = articles(d);
+  // kalau ESPN mengabaikan ?team=, ambil yang ditandai untuk klub ini saja
+  const mine = all.filter(a => a.teams.includes(TEAM));
+  return (mine.length ? mine : all.filter(a => !a.teams.length || a.teams.includes(TEAM))).sort((a, b) => b.date - a.date);
 }

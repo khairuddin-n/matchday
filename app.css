@@ -307,3 +307,45 @@ button.row { width: 100%; text-align: left; }
 .club { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 14px 6px 12px; background: var(--surface); border-radius: 16px; box-shadow: var(--shadow); font-size: 12.5px; font-weight: 650; text-align: center; line-height: 1.2; }
 .club.on { outline: 2px solid var(--brand); }
 .club[hidden] { display: none; }
+
+/* ---------- detail: komentar, lapangan, berita ---------- */
+.cm { padding: 6px 14px; }
+.cm-r { display: grid; grid-template-columns: 44px 22px 1fr; gap: 6px; align-items: start; padding: 11px 0; border-top: 1px solid var(--line); }
+.cm-r:first-child { border-top: 0; }
+.cm-r .min { font-size: 12.5px; font-weight: 750; color: var(--muted); padding-top: 1px; }
+.cm-r .mk { display: grid; place-items: center; padding-top: 2px; }
+.cm-r .mk .i { width: 16px; height: 16px; }
+.cm-r p { margin: 0; font-size: 14px; line-height: 1.45; }
+.cm-r.is-goal p { font-weight: 700; }
+.cm-r.is-goal .mk, .cm-r.is-goal .min { color: var(--brand-text); }
+.pitch {
+  margin: 2px -6px 6px; padding: 14px 4px; border-radius: 14px; display: flex; flex-direction: column; gap: 14px;
+  background: repeating-linear-gradient(180deg, #2E8B4E 0 36px, #2A8048 36px 72px); position: relative; overflow: hidden;
+}
+.pitch::before { content: ""; position: absolute; left: 22%; right: 22%; bottom: -1px; height: 15%; border: 2px solid rgba(255,255,255,.35); border-bottom: 0; }
+.pitch::after { content: ""; position: absolute; left: 0; right: 0; top: -1px; height: 0; border-top: 2px solid rgba(255,255,255,.35); }
+.pr { display: flex; justify-content: space-around; position: relative; z-index: 1; }
+.pl { display: flex; flex-direction: column; align-items: center; gap: 3px; width: 72px; color: #fff; text-align: center; }
+.pl b { font-size: 11.5px; font-weight: 700; line-height: 1.15; text-shadow: 0 1px 2px rgba(0,0,0,.5); max-width: 72px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shirt { position: relative; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; background: #fff; color: #111; font-size: 12.5px; font-weight: 800; box-shadow: 0 2px 4px rgba(0,0,0,.25); font-variant-numeric: tabular-nums; }
+.shirt.us { background: var(--brand); color: #fff; }
+.shirt .so { position: absolute; right: -6px; top: -4px; width: 16px; height: 16px; border-radius: 50%; background: #fff; color: var(--loss); display: grid; place-items: center; }
+.shirt .so .i { width: 11px; height: 11px; }
+.bds { display: inline-flex; align-items: center; gap: 3px; }
+.pl .bds { min-height: 14px; }
+.bd { display: inline-grid; place-items: center; }
+.bd .i { width: 14px; height: 14px; }
+.pl .bd.g { color: #fff; } .lp .bd.g { color: var(--brand-text); }
+.bd.og { color: var(--loss); }
+.bd.a { font-size: 10px; font-weight: 800; background: var(--chip); color: var(--muted); border-radius: 4px; padding: 0 3px; min-height: 14px; }
+.pl .bd.a { background: rgba(255,255,255,.9); color: #222; }
+.pl .cardk, .lp .cardk { width: 9px; height: 12px; }
+.lp .grow small { color: var(--muted); font-weight: 600; }
+.lp .bds { margin-right: 4px; }
+.nw { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+.card-h + .nw { border-top: 0; }
+.nw b { font-size: 14px; font-weight: 650; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.nw img { width: 84px; height: 56px; object-fit: cover; border-radius: 10px; flex: none; background: var(--chip); }
+.watch { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; background: var(--on-band); color: var(--band); }
+.watch .i { width: 16px; height: 16px; }
+.md-band .h-foot { margin-top: 14px; }

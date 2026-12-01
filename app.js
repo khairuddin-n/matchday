@@ -93,6 +93,14 @@ if (club) { E.setClub(club); applyClubTheme(club); }
 const short = () => E.CLUB.name;
 const dom = () => E.CLUB.league;
 const icsUrl = () => (E.TEAM === '83' ? BARCA_ICS : '');
+// tautan nonton pilihan pengguna (mis. Vidio), muncul saat laga live / mau mulai
+const getWatch = () => { try { return localStorage.getItem('md_watch') || ''; } catch { return ''; } };
+const watchBtn = m => {
+  const u = getWatch();
+  if (!u || !(m.state === 'in' || (m.state === 'pre' && m.date - Date.now() < 30 * 60000 && !m.tbd))) return '';
+  let host = ''; try { host = new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; }
+  return `<div class="h-foot"><span class="cd watch" role="link" tabindex="0" data-act="watch">${icon('i-play')}Watch on ${esc(host)}</span></div>`;
+};
 
 // ---------- state ----------
 let M = null;            // semua laga
@@ -174,6 +182,7 @@ function heroHTML(m) {
       <div class="h-team">${crest(s.away, 56)}<b>${esc(s.away.name)}</b></div>
     </div>
     ${goals.length ? `<div class="h-goals"><ul>${gl('home')}</ul><ul class="r">${gl('away')}</ul></div>` : ''}
+    ${watchBtn(s)}
     ${!lv && !done ? `<div class="h-foot"><span class="cd" data-kick="${m.date}">${m.tbd ? 'Kick-off time TBC' : 'Kick-off in ' + untilText(m.date - Date.now())}</span></div>` : ''}
   </a>`;
 }
@@ -243,7 +252,14 @@ async function renderHome(seq) {
     </section>` : ''}
     ${skel('table', esc(E.compName(dom())))}
     ${skel('scorers', 'Top scorers')}
+    ${skel('news', 'News')}
   `);
+  E.news().then(list => {
+    if (seq !== renderSeq) return;
+    const el = $('news'); if (!el) return;
+    if (!list.length) { el.remove(); return; }
+    el.innerHTML = `<div class="card-h"><h2>News</h2></div>${list.slice(0, 4).map(newsRow).join('')}`;
+  }).catch(() => { const el = $('news'); el && el.remove(); });
   tickCountdown();
 
   // preview laga berikutnya: posisi + form kedua tim
@@ -320,6 +336,11 @@ async function renderHome(seq) {
     poll(); liveTimer = setInterval(poll, 30000);
   }
 }
+
+const ago = t => { const m = Math.round((Date.now() - t) / 60000); return m < 60 ? `${Math.max(m, 1)}m ago` : m < 1440 ? `${Math.round(m / 60)}h ago` : day(t); };
+const newsRow = a => `<a class="nw" href="${esc(a.url)}" target="_blank" rel="noopener">
+  <span class="grow"><b>${esc(a.title)}</b><small>${a.date ? ago(a.date) + ' · ' : ''}ESPN</small></span>
+  ${a.img ? `<img src="${esc(a.img)}" alt="" loading="lazy" decoding="async">` : ''}</a>`;
 
 function tickCountdown() {
   document.querySelectorAll('.cd[data-kick]').forEach(el => {
@@ -489,7 +510,7 @@ async function renderMatch(league, id, seq, opts) {
   const pre = m.state === 'pre';
   const tabs = pre
     ? [['lineup', 'Line-ups'], ['form', 'Form']]
-    : [['momen', 'Events'], ['lineup', 'Line-ups'], ['stat', 'Stats'], ['form', 'Form']];
+    : [['momen', 'Events'], ...(s.commentary.length ? [['live', m.state === 'in' ? 'Live' : 'Feed']] : []), ['lineup', 'Line-ups'], ['stat', 'Stats'], ['form', 'Form']];
   if (!tabs.some(([k]) => k === detailTab)) detailTab = tabs[0][0];
 
   const goals = s.events.filter(e => /goal|pen|og/.test(e.kind) && e.kind !== 'penmiss' && !e.shootout);
@@ -509,6 +530,7 @@ async function renderMatch(league, id, seq, opts) {
         <div class="h-team">${crest(m.away, 60)}<b>${esc(m.away.name)}</b></div>
       </div>
       ${goals.length ? `<div class="h-goals"><ul>${gl('home')}</ul><ul class="r">${gl('away')}</ul></div>` : ''}
+      ${watchBtn(m)}
     </section>
     ${seg(tabs, detailTab, 'data-dtab')}
     <div id="dbody">${detailBody(s)}</div>
@@ -518,6 +540,56 @@ async function renderMatch(league, id, seq, opts) {
     liveTimer = setInterval(() => { if (seq === renderSeq) render({ fresh: true }); }, 30000);
   }
   renderMatch.last = s;
+}
+
+// ikon kecil: gol, assist, kartu
+function badges(p) {
+  let h = '';
+  for (let i = 0; i < Math.min(p.goals, 4); i++) h += `<span class="bd g" title="Goal">${icon('i-ball')}</span>`;
+  if (p.og) h += `<span class="bd og" title="Own goal">${icon('i-ball')}</span>`;
+  if (p.assists) h += `<span class="bd a" title="Assist">A${p.assists > 1 ? p.assists : ''}</span>`;
+  if (p.rc) h += `<span class="cardk red" title="Red card"></span>`; else if (p.yc) h += `<span class="cardk yellow" title="Yellow card"></span>`;
+  return h ? `<span class="bds">${h}</span>` : '';
+}
+
+// formasi di lapangan. Pemain dibagi ke lini sesuai formasi (mis. 4-2-3-1), urut dari posisi:
+// kedalaman (bek → penyerang) lalu kiri → kanan. Kalau data tidak cocok, kembali ke daftar biasa.
+function depth(pos) {
+  const p = (pos || '').toUpperCase();
+  if (/^G/.test(p)) return 0;
+  if (/^(CD|CB|SW|D|LB|RB|LWB|RWB|WB)/.test(p)) return /WB/.test(p) ? 1.4 : 1;
+  if (/^DM/.test(p)) return 2;
+  if (/^(CM|M|LM|RM)/.test(p)) return 3;
+  if (/^AM/.test(p)) return 4;
+  if (/^(LW|RW|W)/.test(p)) return 4.5;
+  if (/^(F|CF|ST|S)/.test(p)) return 5;
+  return 3;
+}
+function lateral(pos) {
+  const p = (pos || '').toUpperCase();
+  // 0 sayap kiri, 1 tengah-kiri, 2 tengah, 3 tengah-kanan, 4 sayap kanan
+  if (/^L/.test(p)) return 0;
+  if (/^R/.test(p)) return 4;
+  if (/-L$/.test(p)) return 1;
+  if (/-R$/.test(p)) return 3;
+  return 2;
+}
+function pitchHTML(starters, formation, ours) {
+  const lines = String(formation || '').split('-').map(Number).filter(n => n > 0);
+  if (starters.length !== 11 || lines.reduce((a, b) => a + b, 0) !== 10) return '';
+  const gk = starters.find(p => depth(p.pos) === 0) || starters.slice().sort((a, b) => a.place - b.place)[0];
+  const rest = starters.filter(p => p !== gk).map((p, i) => ({ p, d: depth(p.pos), x: lateral(p.pos), i }))
+    .sort((a, b) => a.d - b.d || a.p.place - b.p.place);
+  const rows = [[{ p: gk }]];
+  let k = 0;
+  lines.forEach(n => {
+    // kiri → kanan; pemain tanpa sisi diisi di tengah
+    rows.push(rest.slice(k, k + n).sort((a, b) => a.x - b.x || a.p.place - b.p.place)); k += n;
+  });
+  const dot = p => `<div class="pl">
+    <span class="shirt${ours ? ' us' : ''}">${esc(p.num)}${p.out ? `<i class="so">${icon('i-sub')}</i>` : ''}</span>
+    <b>${esc(p.short || p.name)}</b>${badges(p)}</div>`;
+  return `<div class="pitch">${rows.slice().reverse().map(r => `<div class="pr">${r.map(x => dot(x.p)).join('')}</div>`).join('')}</div>`;
 }
 
 function detailBody(s) {
@@ -535,6 +607,13 @@ function detailBody(s) {
         <span class="min num">${esc(e.min)}</span><span class="mk">${mark}</span><span class="who">${sub}</span></div>`;
     }).join('')}</section>`;
   }
+  if (detailTab === 'live') {
+    if (!s.commentary.length) return `<div class="empty"><p>No commentary yet.</p></div>`;
+    return `<section class="card cm">${s.commentary.map(c => `<div class="cm-r${/goal|pen|og/.test(c.kind) && c.kind !== 'penmiss' ? ' is-goal' : ''}">
+      <span class="min num">${esc(c.min)}</span>
+      <span class="mk">${c.kind === 'yellow' || c.kind === 'red' ? `<span class="cardk ${c.kind}"></span>` : c.kind && KIND[c.kind] && KIND[c.kind][0] ? icon(KIND[c.kind][0]) : ''}</span>
+      <p>${esc(c.text)}</p></div>`).join('')}</section>`;
+  }
   if (detailTab === 'lineup') {
     if (!s.lineups.length || !s.lineups.some(l => l.players.some(p => p.starter))) {
       return `<div class="empty"><p>Line-ups usually appear about an hour before kick-off.</p></div>`;
@@ -544,10 +623,11 @@ function detailBody(s) {
       const t = l.side === 'home' ? m.home : m.away;
       const st = l.players.filter(p => p.starter).sort((a, b) => a.place - b.place);
       const bench = l.players.filter(p => !p.starter).sort((a, b) => (b.inn - a.inn) || (Number(a.num) - Number(b.num)));
-      const row = p => `<div class="lp"><span class="numdot">${esc(p.num)}</span><span class="grow">${esc(p.name)}</span>${p.starter ? `<small class="pos">${esc(p.pos)}</small>` : ''}${p.out ? `<span class="subk out" title="Subbed off">${icon('i-sub')}</span>` : p.inn ? `<span class="subk in" title="Subbed on">${icon('i-sub')}</span>` : ''}</div>`;
+      const row = p => `<div class="lp"><span class="numdot">${esc(p.num)}</span><span class="grow">${esc(p.name)}${p.inn && p.subMin ? ` <small>${esc(p.subMin)}</small>` : ''}</span>${badges(p)}${p.starter ? `<small class="pos">${esc(p.pos)}</small>` : ''}${p.out ? `<span class="subk out" title="Subbed off">${icon('i-sub')}</span>` : p.inn ? `<span class="subk in" title="Subbed on">${icon('i-sub')}</span>` : ''}</div>`;
+      const pitch = pitchHTML(st, l.formation, l.side === m.us);
       return `<section class="card">
         <div class="card-h">${crest(t, 24)}<h2>${esc(t.name)}</h2><span class="fm num">${esc(l.formation)}</span></div>
-        ${st.map(row).join('')}
+        ${pitch || st.map(row).join('')}
         ${bench.length ? `<h4 class="bench">Substitutes</h4>${bench.map(row).join('')}` : ''}
       </section>`;
     }).join('');
@@ -564,9 +644,12 @@ function detailBody(s) {
     return `<section class="card stats"><div class="st-h">${crest(m.home, 22)}<span></span>${crest(m.away, 22)}</div>${rows}</section>`;
   }
   // form
-  if (!s.form.length) return `<div class="empty"><p>Form not available yet.</p></div>`;
+  const series = s.series.length ? `<section class="card"><div class="card-h"><h2>Meetings this season</h2></div>
+    ${s.series.map(g => `<div class="row"><span class="dt sm"><b class="num">${fDnum.format(g.date)}</b><small>${esc(new Intl.DateTimeFormat('en-GB', { month: 'short' }).format(g.date))}</small></span>
+      <span class="grow"><b>${esc(g.home.name)} ${g.done ? `<span class="num">${g.home.score ?? ''}–${g.away.score ?? ''}</span>` : 'vs'} ${esc(g.away.name)}</b><small>${esc(g.comp)}</small></span></div>`).join('')}</section>` : '';
+  if (!s.form.length) return series || `<div class="empty"><p>Form not available yet.</p></div>`;
   const order = s.form.slice().sort((x, y) => (x.side === m.us ? -1 : 1) - (y.side === m.us ? -1 : 1));
-  return order.map(t => {
+  return series + order.map(t => {
     const team = t.side === 'home' ? m.home : m.away;
     return `<section class="card">
       <div class="card-h">${crest(team, 24)}<h2>${esc(team.name)}</h2><span class="form">${t.games.slice().reverse().map(g => resChip(g.res)).join('')}</span></div>
@@ -611,9 +694,11 @@ function renderSettings() {
   top(`<a class="back" href="#/" data-act="back" aria-label="Back">${icon('i-back')}</a><h1 class="sm">Settings</h1>`);
   const ics = icsUrl();
   view(`<h3 class="month">Club</h3>
-    <section class="card list"><a class="row pick" href="#/klub">${crest(E.CLUB, 34)}<span class="grow"><b>${esc(E.CLUB.full || E.CLUB.name)}</b><small>${esc(Object.keys(E.COMPS).filter(l => l !== 'club.friendly').map(SHORT).join(' · '))}</small></span><span class="link">Change</span></a></section>
+    <section class="card list"><a class="row pick" href="#/klub">${crest(E.CLUB, 34)}<span class="grow"><b>${esc(E.CLUB.full || E.CLUB.name)}</b><small>${esc(([dom(), ...Object.keys(E.COMPS).filter(l => l !== dom() && l !== 'club.friendly' && (M || []).some(m => m.league === l))]).map(SHORT).join(' · '))}</small></span><span class="link">Change</span></a></section>
     <h3 class="month">Appearance</h3>
     <section class="card list">${Object.entries(THEMES).map(([k, [ic, label]]) => `<button class="row pick" data-act="set-theme" data-theme="${k}">${icon(ic)}<span class="grow"><b>${label.replace('Theme: ', '').replace(/^./, c => c.toUpperCase())}</b></span>${getTheme() === k ? icon('i-check', 'ok') : ''}</button>`).join('')}</section>
+    <h3 class="month">Watch</h3>
+    <section class="card list"><button class="row pick" data-act="set-watch">${icon('i-play')}<span class="grow"><b>Streaming link</b><small>${getWatch() ? esc(getWatch()) : 'Shown as a "Watch" button when a match is about to start'}</small></span><span class="link">${getWatch() ? 'Edit' : 'Add'}</span></button></section>
     <h3 class="month">Calendar</h3>
     <section class="card list">${ics ? `<button class="row pick" data-act="copy-ics">${icon('i-copy')}<span class="grow"><b>Copy calendar link</b><small>Auto-updating subscription</small></span></button>` : ''}
       <button class="row pick" data-act="dl-ics">${icon('i-plus-cal')}<span class="grow"><b>Save fixtures as .ics</b><small>One-time import into any calendar app</small></span></button></section>
@@ -669,6 +754,16 @@ document.addEventListener('click', e => {
   }
   const act = t.dataset.act;
   if (act === 'retry') { render({ fresh: true }); }
+  if (act === 'watch') { e.preventDefault(); window.open(getWatch(), '_blank', 'noopener'); return; }
+  if (act === 'set-watch') {
+    const v = prompt('Link to open when a match is on (e.g. https://www.vidio.com/live). Leave empty to remove.', getWatch());
+    if (v !== null) {
+      const u = v.trim();
+      if (u && !/^https?:\/\//i.test(u)) { snack('Link must start with https://'); return; }
+      try { u ? localStorage.setItem('md_watch', u) : localStorage.removeItem('md_watch'); } catch { /* abaikan */ }
+      renderSettings();
+    }
+  }
   if (act === 'set-theme') { applyTheme(t.dataset.theme); renderSettings(); }
   if (act === 'theme') {
     const order = ['system', 'light', 'dark'];
