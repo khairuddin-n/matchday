@@ -1,0 +1,40 @@
+name: Deploy notifikasi (Cloudflare Worker)
+
+# Jalan manual (Actions → Deploy notifikasi → Run workflow) atau otomatis saat kode worker berubah.
+on:
+  workflow_dispatch:
+  push:
+    branches: [master]
+    paths: ["worker/**", ".github/workflows/push-worker.yml"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: push-worker
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+      - name: Deploy ke Cloudflare
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: node worker/deploy.mjs
+      - name: Simpan alamat worker untuk aplikasi
+        run: |
+          [ -f push.json ] || { echo "Belum ada push.json"; exit 0; }
+          if git diff --quiet -- push.json && git ls-files --error-unmatch push.json >/dev/null 2>&1; then
+            echo "Alamat tidak berubah"; exit 0
+          fi
+          git config user.name "matchday-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add push.json
+          git commit -m "Perbarui alamat notifikasi (push.json)"
+          git push

@@ -1,10 +1,17 @@
 import * as E from './espn.js';
 import { drawCard, shareBlob } from './share.js';
 
-const VERSION = '2.0.1';
+const VERSION = '2.1.0';
 const BARCA_ICS = 'https://khairuddin-n.github.io/matchday/barca.ics';
-// Alamat Cloudflare Worker (worker/README.md). Kosong = notifikasi & kalender live untuk klub lain nonaktif.
-const PUSH_API = '';
+// Alamat Cloudflare Worker, ditulis otomatis ke push.json oleh workflow deploy.
+// Kosong = notifikasi & kalender live untuk klub lain nonaktif.
+let PUSH_API = '';
+fetch('push.json', { cache: 'no-cache' }).then(r => (r.ok ? r.json() : {})).then(j => {
+  const u = (j && j.api) || '';
+  if (!/^https:\/\/[\w.-]+$/.test(u) || u === PUSH_API) return;
+  PUSH_API = u;
+  if (route().r === 'setelan') renderSettings();
+}).catch(() => {});
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const icon = (id, cls = '') => `<svg class="i ${cls}" aria-hidden="true"><use href="#${id}"/></svg>`;

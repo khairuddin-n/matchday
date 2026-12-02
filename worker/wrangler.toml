@@ -1,6 +1,7 @@
 name = "matchday-push"
 main = "src/index.js"
 compatibility_date = "2026-11-01"
+workers_dev = true
 
 # Cek laga tiap menit
 [triggers]
@@ -15,4 +16,4 @@ VAPID_SUBJECT = "mailto:nastykhairuddin@gmail.com"
 [[d1_databases]]
 binding = "DB"
 database_name = "matchday"
-database_id = "GANTI_DENGAN_ID_DARI_wrangler_d1_create"
+database_id = "__D1_ID__"  # diisi otomatis oleh workflow deploy
