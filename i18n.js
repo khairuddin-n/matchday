@@ -114,6 +114,9 @@ const ID = {
   'Support Matchday': 'Dukung Matchday', 'Coming soon': 'Segera hadir', 'Data from ESPN, unofficial.': 'Data dari ESPN, tidak resmi.',
   'Matchday is installed': 'Matchday sudah terpasang', 'Continue in the browser': 'Lanjut di browser saja',
   'Open it from the Matchday icon on your home screen. You can turn on notifications there.': 'Buka lewat ikon Matchday di layar utama HP-mu. Notifikasi bisa dinyalakan dari sana.',
+  'The club list for this league is not available right now. Try another league or search by club name.': 'Daftar klub liga ini belum tersedia. Coba liga lain atau cari nama klub.',
+  'Add to Google Calendar': 'Tambah ke Google Calendar', '{0} apps': '{0} main', '{0} assists': '{0} assist', 'Assist': 'Assist',
+  'Position {0} of {1}': 'Peringkat {0} dari {1}', 'Theme': 'Tema', 'Auto': 'Otomatis',
   'Permission denied': 'Izin ditolak'
 };
 
