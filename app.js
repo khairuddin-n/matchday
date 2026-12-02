@@ -1,7 +1,7 @@
 import * as E from './espn.js';
 import { drawCard, shareBlob } from './share.js';
 
-const VERSION = '2.0.0';
+const VERSION = '2.0.1';
 const BARCA_ICS = 'https://khairuddin-n.github.io/matchday/barca.ics';
 // Alamat Cloudflare Worker (worker/README.md). Kosong = notifikasi & kalender live untuk klub lain nonaktif.
 const PUSH_API = '';
@@ -172,6 +172,13 @@ const live = {};         // id laga → summary terbaru (untuk skor live di Bera
 async function loadMatches(fresh) {
   try { M = await E.matches(fresh); loadErr = ''; }
   catch (e) { loadErr = e.message; }
+  // klub dipilih dari daftar klasemen (tanpa warna): lengkapi warna & logo dari data jadwal
+  const ti = E.TEAM_INFO;
+  if (club && ti && ((!club.color && ti.color) || (!club.logo && ti.logo))) {
+    club = { ...club, color: club.color || ti.color, alt: club.alt || ti.alt, logo: club.logo || ti.logo };
+    E.setClub(club); applyClubTheme(club);
+    try { localStorage.setItem(CLUB_KEY, JSON.stringify(club)); } catch { /* abaikan */ }
+  }
 }
 const isLive = m => m.state === 'in';
 const nearKickoff = m => m.state === 'pre' && m.date - Date.now() < 15 * 60000 && Date.now() - m.date < 3 * 3600000;
@@ -785,7 +792,8 @@ async function renderPicker(league, seq) {
   }
   view(`<div class="pick-h"><button class="chip" data-pick-league="">${icon('i-back')}All leagues</button><b>${esc(lg.name)}</b></div>${loading()}`);
   let list;
-  try { list = await E.teams(lg.id); } catch (e) { if (seq === renderSeq) view(errBox(e.message)); return; }
+  try { list = await E.teams(lg.id); } catch (e) { if (seq === renderSeq) view(errBox(/fetch|network/i.test(e.message) ? `Couldn't load ${lg.name} clubs. Check your connection and try again.` : e.message)); return; }
+  if (!list.length) { if (seq === renderSeq) view(errBox(`No clubs found for ${lg.name}.`)); return; }
   if (seq !== renderSeq) return;
   PICK = list;
   view(`<div class="pick-h"><button class="chip" data-pick-league="">${icon('i-back')}All leagues</button><b>${esc(lg.name)}</b></div>

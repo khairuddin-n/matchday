@@ -7,6 +7,8 @@ const HOSTS = ['https://site.web.api.espn.com', 'https://site.api.espn.com'];
 let hostIdx = 0;
 const BASE = '/apis/site/v2/sports/soccer';
 const BASE2 = '/apis/v2/sports/soccer';
+const hex = c => (/^[0-9a-f]{6}$/i.test(c || '') ? c.toLowerCase() : '');
+
 // ---------- klub & kompetisi ----------
 // Liga yang bisa dipilih. cups: piala domestik; cont: kompetisi antarklub regional.
 // Slug yang salah/tidak dipakai tim cukup gagal diam-diam (schedule kosong).
@@ -54,8 +56,9 @@ export const DEFAULT_CLUB = { id: '83', league: 'esp.1', name: 'Barcelona', full
 export let TEAM = DEFAULT_CLUB.id;
 export let CLUB = DEFAULT_CLUB;
 export let COMPS = {};
+export let TEAM_INFO = null;   // warna & logo dari data jadwal (dipakai kalau pilihan klub belum punya warna)
 export function setClub(c) {
-  CLUB = c; TEAM = String(c.id);
+  CLUB = c; TEAM = String(c.id); TEAM_INFO = null;
   const lg = LEAGUES.find(l => l.id === c.league) || { cups: [], cont: [] };
   COMPS = Object.fromEntries([c.league, ...lg.cups, ...lg.cont, 'club.friendly'].map(l => [l, compName(l) || l]));
 }
@@ -149,7 +152,13 @@ export async function matches(fresh) {
   const jobs = [];
   Object.keys(COMPS).forEach(l => {
     jobs.push(get(`${BASE}/${l}/teams/${TEAM}/schedule?fixture=true`, age).then(d => [l, d]).catch(() => [l, null]));
-    jobs.push(get(`${BASE}/${l}/teams/${TEAM}/schedule`, age).then(d => [l, d]).catch(() => [l, null]));
+    jobs.push(get(`${BASE}/${l}/teams/${TEAM}/schedule`, age).then(d => {
+      if (l === CLUB.league && d && d.team) {
+        const t = d.team;
+        TEAM_INFO = { color: hex(t.color), alt: hex(t.alternateColor), logo: logoOf(t) };
+      }
+      return [l, d];
+    }).catch(() => [l, null]));
   });
   const all = new Map();
   let ok = 0;
@@ -315,11 +324,20 @@ export async function squad(fresh, leagues = [CLUB.league]) {
 }
 
 // ---------- daftar klub satu liga (untuk memilih klub) ----------
-const hex = c => (/^[0-9a-f]{6}$/i.test(c || '') ? c.toLowerCase() : '');
 export async function teams(league) {
-  const d = await get(`${BASE}/${league}/teams`, 7 * 24 * 3600 * 1000);
-  const list = (((d.sports || [])[0] || {}).leagues || [])[0] || {};
-  return (list.teams || []).map(x => x.team || x).map(t => ({
+  let raw;
+  try {
+    const d = await get(`${BASE}/${league}/teams`, 7 * 24 * 3600 * 1000);
+    raw = ((((d.sports || [])[0] || {}).leagues || [])[0] || {}).teams || [];
+  } catch { raw = []; }
+  // cadangan: endpoint /teams kadang diblokir browser (CORS). Ambil klub dari tabel klasemen.
+  if (!raw.length) {
+    const d = await get(`${BASE2}/${league}/standings`, 24 * 3600 * 1000);
+    const groups = d.children && d.children.length ? d.children : [d];
+    raw = groups.flatMap(g => ((g.standings || {}).entries || []).map(e => e.team || {}));
+  }
+  const seen = new Set();
+  return raw.map(x => x.team || x).filter(t => t && t.id && !seen.has(String(t.id)) && seen.add(String(t.id))).map(t => ({
     id: String(t.id), league, name: t.shortDisplayName || t.displayName || t.name || '',
     full: t.displayName || t.name || '', abbr: t.abbreviation || '', logo: logoOf(t),
     color: hex(t.color), alt: hex(t.alternateColor)
