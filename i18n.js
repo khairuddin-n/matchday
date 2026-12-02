@@ -106,6 +106,11 @@ const ID = {
   'Shirt number': 'Nomor punggung', 'Most goals': 'Gol terbanyak', 'Most assists': 'Assist terbanyak', 'Most appearances': 'Main terbanyak',
   'Youngest': 'Termuda', 'Name': 'Nama', 'Sort by': 'Urutkan', 'Competition': 'Kompetisi', 'All competitions': 'Semua kompetisi',
   '{0} yrs': '{0} th', '{0} players': '{0} pemain', 'No players in this position.': 'Tidak ada pemain di posisi ini.',
+  'Matchday installed': 'Matchday terpasang', 'Step {0} of {1}': 'Langkah {0} dari {1}', 'Install Matchday on this phone': 'Pasang Matchday di HP ini',
+  'It opens from your home screen like a regular app, and notifications arrive more reliably.': 'Bisa dibuka dari layar utama seperti aplikasi biasa, dan notifikasi lebih andal.',
+  'Install app': 'Pasang aplikasi', 'Install': 'Pasang', 'Skip': 'Lewati', 'Done': 'Sudah', 'Add Matchday to your Home Screen': 'Tambahkan Matchday ke Layar Utama',
+  'On iPhone this is required for notifications. Tap {0} Share in Safari, then Add to Home Screen.': 'Di iPhone, ini wajib agar notifikasi bisa jalan. Ketuk {0} Bagikan di Safari, lalu Tambah ke Layar Utama.',
+  'Open Matchday from your home screen, no browser bar': 'Buka Matchday dari layar utama, tanpa bilah browser',
   'Permission denied': 'Izin ditolak'
 };
 

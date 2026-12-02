@@ -2,7 +2,7 @@ import * as E from './espn.js';
 import { drawCard, shareBlob } from './share.js';
 import { tx, LANG, LANG_PREF, LOCALE, setLang } from './i18n.js';
 
-const VERSION = '2.7.0';
+const VERSION = '2.7.1';
 const BARCA_ICS = 'https://khairuddin-n.github.io/matchday/barca.ics';
 // Donasi (rilis 3). Kosong = placeholder "Coming soon". Isi dengan link halaman Saweria/Trakteer.
 const DONATE = { url: '', via: 'Saweria' };
@@ -1187,22 +1187,59 @@ async function pickSearch(raw, base) {
   if ($('pq') && $('pq').value.trim().toLowerCase() === q) draw(ALL_TEAMS, false);
 }
 
+// ---------- pasang aplikasi (PWA) ----------
+let installEvt = null, installSkipped = false, installStep = false;
+window.addEventListener('beforeinstallprompt', e => {
+  e.preventDefault(); installEvt = e;
+  if (route().r === 'siap') renderReady();
+  if (route().r === 'setelan') renderSettings();
+});
+window.addEventListener('appinstalled', () => {
+  installEvt = null; snack(tx('Matchday installed'));
+  if (route().r === 'siap') renderReady();
+  if (route().r === 'setelan') renderSettings();
+});
+const DL_ICON = '<svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>';
+const iosSafari = () => isIOS() && !isStandalone();
+// langkah pasang: tampil kalau belum terpasang dan browser bisa memasang (tombol langsung) atau iPhone (lewat Bagikan)
+const needInstall = () => !isStandalone() && !installSkipped && (!!installEvt || iosSafari());
+async function doInstall() {
+  if (!installEvt) return false;
+  const ev = installEvt; installEvt = null;
+  ev.prompt();
+  const { outcome } = await ev.userChoice.catch(() => ({ outcome: 'dismissed' }));
+  return outcome === 'accepted';
+}
+
 function renderReady() {
   top('');
   const name = E.CLUB.name;
-  const askNotif = pushSupported() && !notifState() && !(isIOS() && !isStandalone());
+  const canNotif = pushSupported() && !notifState() && !iosSafari();
+  const install = needInstall();
+  if (install) installStep = true;
+  const steps = (installStep ? 1 : 0) + (canNotif ? 1 : 0);
+  const stepNo = install ? 1 : steps;
+  const stepLbl = steps > 1 ? `<span class="step">${tx('Step {0} of {1}', stepNo, steps)}</span>` : '';
+  let q;
+  if (install && installEvt) q = `${stepLbl}<b>${tx('Install Matchday on this phone')}</b>
+      <small>${tx('It opens from your home screen like a regular app, and notifications arrive more reliably.')}</small>
+      <button class="btn big light" data-act="ready-install">${DL_ICON}${tx('Install app')}</button>
+      <div class="ready-l"><button data-act="ready-skip">${tx('Skip')}</button><a href="#/klub">${tx('Change club')}</a></div>`;
+  else if (install) q = `${stepLbl}<b>${tx('Add Matchday to your Home Screen')}</b>
+      <small>${tx('On iPhone this is required for notifications. Tap {0} Share in Safari, then Add to Home Screen.', `<svg class="i ios-share" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M8 7l4-4 4 4M6 11H5v10h14V11h-1"/></svg>`)}</small>
+      <button class="btn big light" data-act="ready-skip">${tx('Done')}</button>
+      <div class="ready-l"><button data-act="ready-skip">${tx('Skip')}</button><a href="#/klub">${tx('Change club')}</a></div>`;
+  else if (canNotif) q = `${stepLbl}<b>${tx('Get notified at kick-off and for every goal?')}</b><small>${tx('You can change this any time in Settings.')}</small>
+      <button class="btn big light" data-act="ready-notif">${tx('Turn on notifications')}</button>
+      <div class="ready-l"><a href="#/">${tx('Not now')}</a><a href="#/klub">${tx('Change club')}</a></div>`;
+  else q = `<a class="btn big light" href="#/">${tx('Open Matchday')}</a>
+      <div class="ready-l"><a href="#/klub">${tx('Change club')}</a></div>`;
   view(`<section class="ready">
       <div class="scarf" aria-hidden="true"><i></i></div>
       <div class="ready-b">
         <h1 class="ob-t xxl" style="font-size:${Math.min(6, Math.max(2.75, 17 / Math.max(name.length, 1) * 1.9)).toFixed(2)}rem">${esc(name)}</h1>
         <p>${tx('Matchday now uses the colours of {0}.', esc(E.CLUB.full || name))}</p>
-        <div class="ready-q">
-          ${askNotif ? `<b>${tx('Get notified at kick-off and for every goal?')}</b><small>${tx('You can change this any time in Settings.')}</small>
-          <button class="btn big light" data-act="ready-notif">${tx('Turn on notifications')}</button>
-          <div class="ready-l"><a href="#/">${tx('Not now')}</a><a href="#/klub">${tx('Change club')}</a></div>`
-          : `<a class="btn big light" href="#/">${tx('Open Matchday')}</a>
-          <div class="ready-l"><a href="#/klub">${tx('Change club')}</a></div>`}
-        </div>
+        <div class="ready-q">${q}</div>
       </div>
     </section>`);
 }
@@ -1211,7 +1248,8 @@ function renderReady() {
 function renderSettings() {
   top(`<a class="back" href="#/" data-act="back" aria-label="${tx('Back')}">${icon('i-back')}</a><h1 class="sm">${tx('Settings')}</h1>`);
   const ics = icsUrl();
-  view(`<h3 class="month">${tx('Club')}</h3>
+  view(`${installEvt && !isStandalone() ? `<section class="card list install-c"><button class="row pick" data-act="install">${DL_ICON}<span class="grow"><b>${tx('Install app')}</b><small>${tx('Open Matchday from your home screen, no browser bar')}</small></span><span class="link">${tx('Install')}</span></button></section>` : ''}
+    <h3 class="month">${tx('Club')}</h3>
     <section class="card list"><a class="row pick" href="#/klub">${crest(E.CLUB, 34)}<span class="grow"><b>${esc(E.CLUB.full || E.CLUB.name)}</b><small>${esc(([dom(), ...Object.keys(E.COMPS).filter(l => l !== dom() && l !== 'club.friendly' && (M || []).some(m => m.league === l))]).map(SHORT).join(' · '))}</small></span><span class="link">${tx('Change')}</span></a></section>
     <h3 class="month">${tx('Appearance')}</h3>
     <section class="card list">${Object.entries(THEMES).map(([k, [ic, label]]) => `<button class="row pick" data-act="set-theme" data-theme="${k}">${icon(ic)}<span class="grow"><b>${({ system: tx('System'), light: tx('Light'), dark: tx('Dark') })[k]}</b></span>${getTheme() === k ? icon('i-check', 'ok') : ''}</button>`).join('')}</section>
@@ -1359,6 +1397,13 @@ document.addEventListener('click', e => {
     try { sessionStorage.removeItem(PICK_LG_KEY); } catch { /* abaikan */ }
     location.replace('#/siap'); return;
   }
+  if (act === 'ready-install') {
+    t.disabled = true;
+    doInstall().then(ok => { if (!ok) installSkipped = true; renderReady(); });
+    return;
+  }
+  if (act === 'ready-skip') { installSkipped = true; renderReady(); return; }
+  if (act === 'install') { doInstall().then(() => renderSettings()); return; }
   if (act === 'ready-notif') {
     t.disabled = true; t.textContent = tx('Turning on…');
     notifOn().then(() => { snack(tx('Notifications on')); location.replace('#/'); },

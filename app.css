@@ -584,3 +584,10 @@ body.onboard:not(:has(.ready)) .btn.big:not([disabled]) { background: var(--band
 .sp.th .c.hl { color: var(--brand-text); }
 .ell { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
 @media (max-width: 360px) { .sp .c { width: 30px; } .sp-no { width: 28px; font-size: 1.3rem; } }
+
+/* v2.7.1: langkah pasang */
+.ready-q .step { font-size: 0.8125rem; font-weight: 700; color: var(--on-band-muted); margin-bottom: 6px; }
+.ready-q .btn .i { width: 20px; height: 20px; }
+.ready-l button { display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; text-decoration: underline; text-underline-offset: 4px; color: inherit; }
+.ios-share { width: 16px; height: 16px; vertical-align: -3px; }
+.install-c { margin-top: 16px; }
