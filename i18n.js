@@ -140,6 +140,7 @@ const ID = {
   'No sound, except goals': 'Tanpa bunyi, kecuali gol', 'Off': 'Mati', 'Set the hours': 'Atur jamnya',
   'Finish': 'Selesai',
   'Show club': 'Tampilkan klub', 'Add': 'Tambah',
+  'You follow the maximum of {0} other clubs. Remove one to add another.': 'Kamu sudah mengikuti maksimal {0} klub lain. Hapus satu untuk menambah klub baru.',
   'Permission denied': 'Izin ditolak'
 };
 

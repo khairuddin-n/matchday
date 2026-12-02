@@ -710,3 +710,4 @@ a.lp { display: flex; }
 .fx-comp { padding: 10px 0 4px; font-size: 0.75rem; font-weight: 700; color: var(--muted); border-top: 1px solid var(--line); }
 .fxl .fx-comp:first-child { border-top: 0; }
 .fx-t b { font-weight: 550; } .fx-t.fl b, .fx.me .fx-t b { font-weight: 800; }
+.row-note { margin: 0; padding: 12px 0; font-size: 0.8125rem; color: var(--muted); border-top: 1px solid var(--line); }

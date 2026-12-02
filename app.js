@@ -2,7 +2,7 @@ import * as E from './espn.js';
 import { drawCard, drawLineup, drawTable, shareBlob } from './share.js';
 import { tx, LANG, LANG_PREF, LOCALE, setLang } from './i18n.js';
 
-const VERSION = '2.11.0';
+const VERSION = '2.11.1';
 const BARCA_ICS = 'https://khairuddin-n.github.io/matchday/barca.ics';
 // Donasi (rilis 3). Kosong = placeholder "Coming soon". Isi dengan link halaman Saweria/Trakteer.
 const DONATE = { url: '', via: 'Saweria' };
@@ -130,7 +130,7 @@ function clubBar(withAll) {
   return `<div class="cbar" role="group" aria-label="${tx('Show club')}">
     ${withAll ? item('all', tx('All'), icon('i-grid'), cur === 'all') : ''}
     ${[E.CLUB, ...fl].map(c => item(c.id, c.name, crest(c, 34), cur === c.id)).join('')}
-    <a class="cb add" href="#/ikuti" aria-label="${tx('Follow another club')}"><span class="cb-c">${icon('i-plus')}</span><small>${tx('Add')}</small></a>
+    ${fl.length < FOLLOW_MAX ? `<a class="cb add" href="#/ikuti" aria-label="${tx('Follow another club')}"><span class="cb-c">${icon('i-plus')}</span><small>${tx('Add')}</small></a>` : ''}
   </div>`;
 }
 const appUrl = () => location.origin + location.pathname.replace(/index\.html$/, '');
@@ -147,8 +147,9 @@ const NOTIF_DEF = { ...Object.fromEntries(NOTIF_TYPES.map(([k]) => [k, k !== 'ht
 const tzName = () => (TZ_PREF !== 'auto' ? TZ_PREF : (Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Jakarta'));
 // klub tambahan yang diikuti (notifikasi & Jadwal), maks 4, tanpa klub utama
 const FOLLOW_KEY = 'md_follow';
-const follows = () => { try { return (JSON.parse(localStorage.getItem(FOLLOW_KEY)) || []).filter(c => c && c.id && (!club || c.id !== club.id)).slice(0, 4); } catch { return []; } };
-const saveFollows = l => { try { localStorage.setItem(FOLLOW_KEY, JSON.stringify(l.slice(0, 4))); } catch { /* abaikan */ } };
+const FOLLOW_MAX = 8;
+const follows = () => { try { return (JSON.parse(localStorage.getItem(FOLLOW_KEY)) || []).filter(c => c && c.id && (!club || c.id !== club.id)).slice(0, FOLLOW_MAX); } catch { return []; } };
+const saveFollows = l => { try { localStorage.setItem(FOLLOW_KEY, JSON.stringify(l.slice(0, FOLLOW_MAX))); } catch { /* abaikan */ } };
 const notifState = () => { try { const st = JSON.parse(localStorage.getItem(NOTIF_KEY)); return st ? { ...st, prefs: { ...NOTIF_DEF, ...(st.prefs || {}) } } : null; } catch { return null; } };
 const pushSupported = () => !!(PUSH_API && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window);
 const isStandalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
@@ -250,6 +251,7 @@ async function render(opts = {}) {
   clearInterval(liveTimer); liveTimer = 0;
   PICK_MODE = r === 'ikuti' ? 'follow' : 'main';
   if ((r === 'klub' || r === 'ikuti') && a === 'liga') return renderLeaguePick();
+  if (r === 'ikuti' && club && follows().length >= FOLLOW_MAX) { location.replace('#/setelan'); return; }
   if (r === 'ikuti' && club) return renderPicker(a, seq);
   if (r === 'klub') return renderPicker(a, seq);
   if (!club) return renderWelcome();
@@ -1547,7 +1549,7 @@ function renderSettings() {
     <section class="card list"><a class="row pick" href="#/klub">${crest(E.CLUB, 34)}<span class="grow"><b>${esc(E.CLUB.full || E.CLUB.name)}</b><small>${esc(([dom(), ...Object.keys(E.COMPS).filter(l => l !== dom() && l !== 'club.friendly' && (M || []).some(m => m.league === l))]).map(SHORT).join(' · '))}</small></span><span class="link">${tx('Change')}</span></a></section>
     <h3 class="month">${tx('Also following')}</h3>
     <section class="card list">${follows().map(c => `<div class="row">${crest(c, 30)}<span class="grow"><b>${esc(c.full || c.name)}</b><small>${esc(E.compName(c.league) || '')}</small></span><button class="icon-btn sm" data-act="unfollow" data-id="${esc(c.id)}" aria-label="${tx('Stop following {0}', esc(c.name))}">${icon('i-x')}</button></div>`).join('')}
-      ${follows().length < 4 ? `<a class="row pick" href="#/ikuti">${icon('i-plus')}<span class="grow"><b>${tx('Follow another club')}</b><small>${tx('Get its notifications and see its fixtures')}</small></span>${icon('i-right', 'chev')}</a>` : ''}</section>
+      ${follows().length < FOLLOW_MAX ? `<a class="row pick" href="#/ikuti">${icon('i-plus')}<span class="grow"><b>${tx('Follow another club')}</b><small>${tx('Get its notifications and see its fixtures')}</small></span>${icon('i-right', 'chev')}</a>` : `<p class="row-note">${tx('You follow the maximum of {0} other clubs. Remove one to add another.', FOLLOW_MAX)}</p>`}</section>
     ${notifSection()}
     <h3 class="month">${tx('Appearance')}</h3>
     <section class="card list">
@@ -1741,6 +1743,7 @@ document.addEventListener('click', e => {
   if (act === 'pick-go') {
     if (!SEL) return;
     if (PICK_MODE === 'follow') {
+      if (follows().length >= FOLLOW_MAX) { snack(tx('You follow the maximum of {0} other clubs. Remove one to add another.', FOLLOW_MAX)); return; }
       const c = SEL; SEL = null;
       saveFollows([...follows(), { id: c.id, league: c.league, name: c.name, full: c.full || c.name, abbr: c.abbr, logo: c.logo }]);
       try { sessionStorage.removeItem(PICK_LG_KEY); } catch { /* abaikan */ }

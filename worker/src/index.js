@@ -40,7 +40,7 @@ export default {
         const s = b.subscription || {};
         if (!/^https:\/\//.test(s.endpoint || '') || !s.keys || !s.keys.p256dh || !s.keys.auth) return json({ error: 'bad subscription' }, 400);
         // team: satu id atau beberapa (klub utama dulu), dipisah koma
-        const team = String(b.team || '').split(',').filter(x => /^\d{1,8}$/.test(x)).slice(0, 6).join(','), comps = (b.comps || []).filter(c => COMP_RE.test(c)).slice(0, 24);
+        const team = String(b.team || '').split(',').filter(x => /^\d{1,8}$/.test(x)).slice(0, 9).join(','), comps = (b.comps || []).filter(c => COMP_RE.test(c)).slice(0, 48);
         if (!team || !comps.length) return json({ error: 'bad team' }, 400);
         const prefs = { ...DEFAULT_PREFS, ...(b.prefs || {}) };
         await env.DB.prepare(`INSERT INTO subs (endpoint, sub, team, comps, prefs, name, created) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
@@ -119,7 +119,7 @@ export default {
         }
         return json(out);
       }
-      return json({ ok: true, service: 'matchday-push', version: '1.4.0' });
+      return json({ ok: true, service: 'matchday-push', version: '1.4.1' });
     } catch (e) {
       return json({ error: String(e && e.message || e) }, 500);
     }
@@ -171,7 +171,7 @@ async function tick(env) {
   const { results: subs } = await env.DB.prepare('SELECT endpoint, sub, team, comps, prefs FROM subs').all();
   if (!subs.length) return;
   const teams = new Set(subs.flatMap(teamsOf));
-  const comps = [...new Set(subs.flatMap(s => s.comps.split(',')))].slice(0, 30);
+  const comps = [...new Set(subs.flatMap(s => s.comps.split(',')))].slice(0, 80);
   const now = Date.now();
   // ESPN: scoreboard hanya menerima SATU tanggal (rentang ditolak 400), dan tanggalnya waktu AS timur.
   // Ambil tanggal yang mencakup jendela pantau (4 jam lalu s.d. 80 menit lagi), untuk EST maupun EDT.
@@ -186,9 +186,13 @@ async function tick(env) {
     const k = `c:${c}:${d}`, h = cache[k];
     // lewati kalau dicek < 30 menit lalu dan tidak ada laga klub pelanggan yang dekat/berjalan
     if (h && now - h.t < 30 * 60000 && (h.next == null || h.next - now > 90 * 60000) && !h.live) continue;
-    jobs.push(espn(`/${c}/scoreboard?dates=${d}`).then(data => [c, d, data]).catch(() => [c, d, null]));
+    // prioritas: laga berjalan/dekat dulu, lalu yang belum pernah dicek, lalu yang paling lama tidak dicek
+    const pri = h && (h.live || (h.next != null && h.next - now <= 90 * 60000)) ? 0 : !h ? 1 : 2;
+    jobs.push({ pri, age: h ? h.t : 0, run: () => espn(`/${c}/scoreboard?dates=${d}`).then(data => [c, d, data]).catch(() => [c, d, null]) });
   }
-  const boards = await Promise.all(jobs.slice(0, 45));
+  // batas sub-permintaan Workers gratis: 50 per eksekusi; sisakan untuk line-up/pencetak gol
+  jobs.sort((a, b) => a.pri - b.pri || a.age - b.age);
+  const boards = await Promise.all(jobs.slice(0, 40).map(j => j.run()));
   const events = new Map();
   const cacheWrites = [];
   boards.forEach(([c, d, data]) => {
