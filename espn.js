@@ -73,6 +73,7 @@ setClub(DEFAULT_CLUB);
 
 // ---------- fetch + cache lokal ----------
 const LS = 'md:';
+const BREAKS = { STATUS_HALFTIME: 'HT', STATUS_HALFTIME_ET: 'HTET', STATUS_END_OF_REGULATION: 'END90', STATUS_END_OF_EXTRATIME: 'ENDET', STATUS_SHOOTOUT: 'PENS' };
 function cacheGet(url) {
   try { const v = JSON.parse(localStorage.getItem(LS + url)); return v || null; } catch { return null; }
 }
@@ -166,7 +167,8 @@ export function normEvent(e, league, tid = TEAM) {
     id: String(e.id), league, comp: COMPS[league] || compName(league) || (e.league && e.league.name) || '',
     date: Date.parse(e.date || c.date), tbd, state,
     status: st.name || '', detail: st.shortDetail || st.detail || '',
-    clock: (c.status || e.status || {}).displayClock || '',
+    // saat jeda, jam ESPN masih menunjukkan menit (mis. 45'+2'); ganti dengan kode jeda
+    clock: BREAKS[st.name] || (c.status || e.status || {}).displayClock || '',
     home, away, us, result,
     venue: (c.venue && c.venue.fullName) || ''
   };

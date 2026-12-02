@@ -2,7 +2,7 @@ import * as E from './espn.js';
 import { drawCard, drawLineup, drawTable, shareBlob } from './share.js';
 import { tx, LANG, LANG_PREF, LOCALE, setLang } from './i18n.js';
 
-const VERSION = '2.12.0';
+const VERSION = '2.12.1';
 const BARCA_ICS = 'https://khairuddin-n.github.io/matchday/barca.ics';
 // Donasi (rilis 3). Kosong = placeholder "Coming soon". Isi dengan link halaman Saweria/Trakteer.
 const DONATE = { url: '', via: 'Saweria' };
@@ -301,7 +301,7 @@ function heroHTML(m) {
   let mid;
   if (lv || done) {
     mid = `<div class="hs num">${scoreText(s)}</div>
-      <div class="hst">${lv ? `<span class="live"><b></b>LIVE</span> ${esc(s.clock || s.detail)}` : tx('Full time')}</div>`;
+      <div class="hst">${lv ? `<span class="live"><b></b>LIVE</span> ${esc(clockText(s.clock) || s.detail)}` : tx('Full time')}</div>`;
   } else {
     mid = `<div class="ht num">${m.tbd ? '––.––' : time(m.date)}</div><div class="hst">${esc(day(m.date))}${m.tbd ? '' : ' · ' + zone}</div>`;
   }
@@ -322,6 +322,8 @@ function heroHTML(m) {
 
 // kompetisi resmi yang sudah dimainkan klub musim ini (tanpa uji coba)
 const SHORT = l => E.compShort(l);
+// teks jam live; kode jeda dari espn.js diterjemahkan
+const clockText = c => ({ HT: tx('HT'), HTET: tx('ET half-time'), END90: tx('End of 90 min'), ENDET: tx('End of extra time'), PENS: tx('Penalties') })[c] || c || '';
 // pembanding label dari ESPN: abaikan huruf besar/kecil & spasi ganda (mis. "Promotion playoffs" = "Promotion Playoffs")
 const lkey = x => String(x || '').toLowerCase().replace(/\s+/g, ' ').trim();
 const playedComps = () => Object.keys(E.COMPS).filter(l => l !== 'club.friendly' && (M || []).some(m => m.league === l && m.state === 'post'));
@@ -973,7 +975,7 @@ async function renderMatch(league, id, seq, opts) {
   const gl = side => goals.filter(g => g.side === side).map(g => `<li>${esc(g.who)} ${esc(g.min)}${g.kind === 'pen' ? ' (p)' : g.kind === 'og' ? ' (og)' : ''}</li>`).join('');
   const mid = pre
     ? `<div class="ht num">${m.tbd ? '––.––' : time(m.date)}</div><div class="hst">${esc(fDayLong.format(m.date))}</div>`
-    : `<div class="hs num">${scoreText(m)}</div><div class="hst">${m.state === 'in' ? `<span class="live"><b></b>LIVE</span> ${esc(m.clock || m.detail)}` : esc(m.detail === 'FT' ? tx('Full time') : m.detail)}</div>${pensText(m) ? `<div class="hst">${pensText(m)}</div>` : ''}`;
+    : `<div class="hs num">${scoreText(m)}</div><div class="hst">${m.state === 'in' ? `<span class="live"><b></b>LIVE</span> ${esc(clockText(m.clock) || m.detail)}` : esc(m.detail === 'FT' ? tx('Full time') : m.detail)}</div>${pensText(m) ? `<div class="hst">${pensText(m)}</div>` : ''}`;
 
   const info = [s.venue && `${icon('i-pin')}${esc(s.venue)}${s.city ? ', ' + esc(s.city) : ''}`,
     s.referee && `${icon('i-whistle')}${esc(s.referee)}`,
@@ -1238,7 +1240,7 @@ async function shareCard() {
   if (m.state === 'pre') {
     opts = { m, top: `${m.comp} · ${fDayLong.format(m.date)}`, tag: 'MATCHDAY', mid: m.tbd ? 'TBC' : time(m.date), sub: zone, foot: s.venue || '' };
   } else {
-    const st = m.state === 'in' ? `LIVE ${m.clock || ''}`.trim() : (pensText(m) || tx('Full time'));
+    const st = m.state === 'in' ? `LIVE ${clockText(m.clock)}`.trim() : (pensText(m) || tx('Full time'));
     opts = { m, top: `${m.comp} · ${fDayLong.format(m.date)}`, mid: `${m.home.score ?? 0}–${m.away.score ?? 0}`, sub: st, goals, foot: s.venue || '' };
   }
   try {
@@ -1310,7 +1312,7 @@ const ymdDate = s => Date.UTC(+s.slice(0, 4), +s.slice(4, 6) - 1, +s.slice(6, 8)
 function fixRow(m, mine) {
   const mid = m.state === 'pre' ? `<span class="tm num">${m.tbd ? 'TBD' : time(m.date)}</span>`
     : `<span class="sc num">${m.home.score ?? ''}–${m.away.score ?? ''}</span>`;
-  const st = m.state === 'in' ? `<span class="live sm"><b></b>${esc(m.clock || 'LIVE')}</span>` : m.state === 'post' ? '<small>FT</small>' : '';
+  const st = m.state === 'in' ? `<span class="live sm"><b></b>${esc(clockText(m.clock) || 'LIVE')}</span>` : m.state === 'post' ? '<small>FT</small>' : '';
   const nm = (t, side) => `<span class="fx-t ${side}${mine && mine.has(t.id) ? ' fl' : ''}${m.state === 'post' && m.result == null && t.winner ? ' w' : ''}">${side === 'r' ? crest(t, 22) : ''}<b>${esc(t.name)}</b>${side === 'l' ? crest(t, 22) : ''}</span>`;
   // daftar 'Semua': tanpa latar sorot (semua baris milik klub yang diikuti); nama klubnya ditebalkan
   const me = !mine && (m.home.id === E.TEAM || m.away.id === E.TEAM);
@@ -1387,7 +1389,7 @@ async function renderTeam(league, id, sub, seq, opts) {
     ${nextM ? `<a class="card nextm" href="#/laga/${nextM.league}/${nextM.id}">
       <div class="nm-meta"><span>${nextM.state === 'in' ? '<span class="live sm"><b></b>LIVE</span>' : tx('Next match')}</span><span>${esc(nextM.comp)}</span></div>
       <div class="nm-row"><span class="rb-t">${crest(nextM.home, 32)}<b>${esc(nextM.home.name)}</b></span>
-        <span class="nm-mid num">${nextM.state === 'pre' ? (nextM.tbd ? 'TBD' : time(nextM.date)) : `${nextM.home.score ?? 0}–${nextM.away.score ?? 0}`}<small>${nextM.state === 'pre' ? esc(day(nextM.date)) : esc(nextM.clock || '')}</small></span>
+        <span class="nm-mid num">${nextM.state === 'pre' ? (nextM.tbd ? 'TBD' : time(nextM.date)) : `${nextM.home.score ?? 0}–${nextM.away.score ?? 0}`}<small>${nextM.state === 'pre' ? esc(day(nextM.date)) : esc(clockText(nextM.clock))}</small></span>
         <span class="rb-t r"><b>${esc(nextM.away.name)}</b>${crest(nextM.away, 32)}</span></div></a>` : ''}
     <section class="card stat-strip"><div id="tpos" class="ss"><small>${tx('Position')}</small><b class="num">–</b></div>
       <div class="ss"><small>${tx('Last 5')}</small><span class="form">${form.map(m => resChip(m.result)).join('') || '–'}</span></div></section>`;

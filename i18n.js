@@ -144,6 +144,7 @@ const ID = {
   "Couldn't save. Your phone storage for this app is full.": 'Gagal menyimpan. Penyimpanan aplikasi di HP-mu penuh.',
   'Your club': 'Klubmu', 'Following': 'Diikuti', 'Follow': 'Ikuti', 'Make it my main club': 'Jadikan klub utama', 'Stopped following {0}': 'Berhenti mengikuti {0}',
   'Your other clubs': 'Klub lain yang diikuti', 'Your clubs': 'Klubmu', 'Nothing saved yet. Connect to the internet to load fixtures.': 'Belum ada data tersimpan. Sambungkan internet untuk memuat jadwal.',
+  'HT': 'Jeda', 'ET half-time': 'Jeda perpanjangan', 'End of 90 min': 'Akhir 90 menit', 'End of extra time': 'Akhir perpanjangan', 'Penalties': 'Adu penalti',
   'Permission denied': 'Izin ditolak'
 };
 
