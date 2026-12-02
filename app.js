@@ -2,7 +2,7 @@ import * as E from './espn.js';
 import { drawCard, shareBlob } from './share.js';
 import { tx, LANG, LANG_PREF, LOCALE, setLang } from './i18n.js';
 
-const VERSION = '2.7.3';
+const VERSION = '2.7.4';
 const BARCA_ICS = 'https://khairuddin-n.github.io/matchday/barca.ics';
 // Donasi (rilis 3). Kosong = placeholder "Coming soon". Isi dengan link halaman Saweria/Trakteer.
 const DONATE = { url: '', via: 'Saweria' };
@@ -1408,9 +1408,11 @@ document.addEventListener('click', e => {
   if (act === 'pick-go') {
     if (!SEL) return;
     if (club && SEL.id === club.id) { location.replace('#/'); return; }
-    useClub(SEL); SEL = null;
+    const first = !club, c = SEL;
+    useClub(c); SEL = null;
     try { sessionStorage.removeItem(PICK_LG_KEY); } catch { /* abaikan */ }
-    location.replace('#/siap'); return;
+    if (!first) snack(tx('Following {0}', c.full || c.name));
+    location.replace(first ? '#/siap' : '#/'); return;
   }
   if (act === 'ready-install') {
     t.disabled = true;
