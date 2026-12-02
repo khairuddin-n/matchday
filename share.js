@@ -57,7 +57,7 @@ export async function drawCard(opts) {
   const c = document.createElement('canvas');
   c.width = W; c.height = H;
   const ctx = c.getContext('2d');
-  const band = css('--band', '#8E0039'), band2 = css('--band-2', '#5C0628'), stripe = css('--stripe', '#004D98');
+  const band = css('--band', '#1E2226'), band2 = css('--band-2', '#121517'), stripe = css('--stripe', '#8A9096');
 
   const g = ctx.createLinearGradient(0, 0, 0, H);
   g.addColorStop(0, band); g.addColorStop(1, band2);
