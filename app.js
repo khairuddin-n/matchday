@@ -2,7 +2,7 @@ import * as E from './espn.js';
 import { drawCard, shareBlob } from './share.js';
 import { tx, LANG, LANG_PREF, LOCALE, setLang } from './i18n.js';
 
-const VERSION = '2.6.2';
+const VERSION = '2.7.0';
 const BARCA_ICS = 'https://khairuddin-n.github.io/matchday/barca.ics';
 // Donasi (rilis 3). Kosong = placeholder "Coming soon". Isi dengan link halaman Saweria/Trakteer.
 const DONATE = { url: '', via: 'Saweria' };
@@ -189,7 +189,8 @@ function route() {
 function setNav(r) {
   document.querySelectorAll('.nav a').forEach(x => x.classList.toggle('on', x.dataset.r === r));
   document.body.classList.toggle('detail', r === 'laga' || r === 'setelan' || r === 'klub');
-  document.body.classList.toggle('onboard', !club);
+  document.body.classList.toggle('onboard', !club || r === 'siap' || r === 'klub');
+  document.body.classList.toggle('bleed', !club || r === 'siap' || r === 'klub');
 }
 
 let renderSeq = 0;
@@ -198,7 +199,10 @@ async function render(opts = {}) {
   const { r, a, b, c } = route();
   setNav(r === 'liga' || r === 'tim' ? 'jelajah' : r);
   clearInterval(liveTimer); liveTimer = 0;
-  if (r === 'klub' || !club) return renderPicker(r === 'klub' ? a : null, seq);
+  if (r === 'klub' && a === 'liga') return renderLeaguePick();
+  if (r === 'klub') return renderPicker(a, seq);
+  if (!club) return renderWelcome();
+  if (r === 'siap') return renderReady();
   if (r === 'setelan') return renderSettings();
   if (r === 'laga') return renderMatch(a, b, seq, opts);
   if (r === 'klasemen') return renderTable(a || dom(), b || '', seq, opts, c || '');
@@ -658,16 +662,20 @@ function koListHTML(league, ko) {
   return `<div class="ko">${rounds.map(r => `<h3 class="month">${esc(r.label)}</h3><section class="card ties">${r.ties.slice().sort((a, b) => mine(b) - mine(a)).map(tieHTML).join('')}</section>`).join('')}</div>`;
 }
 
-// ---------- Skuad: satu tabel, bisa di-sort dan difilter ----------
-const POS_F = [['all', tx('All')], ['G', 'GK'], ['D', 'DEF'], ['M', 'MID'], ['F', 'FWD']];
-const POS_NAME = { G: 'GK', D: 'DEF', M: 'MID', F: 'FWD' };
-const SQ_COLS = [['age', tx('Age')], ['apps', tx('Apps')], ['goals', tx('Goals')], ['assists', 'Ast']];
+// ---------- Skuad: dikelompokkan per posisi, filter posisi + kompetisi + urutan ----------
+const POS_ORDER = ['G', 'D', 'M', 'F'];
+const POS_F = [['all', tx('All')], ['G', tx('GK')], ['D', tx('Defence')], ['M', tx('Midfield')], ['F', tx('Attack')]];
+const POS_GROUP = { G: tx('Goalkeepers'), D: tx('Defenders'), M: tx('Midfielders'), F: tx('Forwards') };
+const POS_ONE = { G: tx('Goalkeeper'), D: tx('Defender'), M: tx('Midfielder'), F: tx('Forward') };
+const SQ_SORT = [['num', tx('Shirt number')], ['goals', tx('Most goals')], ['assists', tx('Most assists')], ['apps', tx('Most appearances')], ['age', tx('Youngest')], ['name', tx('Name')]];
+const SQ_COLS = [['apps', tx('Apps')], ['goals', tx('Goals')], ['assists', 'Ast']];
+const posOf = p => (POS_ORDER.includes(p.pos) ? p.pos : 'F');
 let SQ = null;
 const sqState = (() => {
-  const d = { comp: 'all', pos: 'all', sort: 'goals', dir: -1 };
-  try { return Object.assign(d, JSON.parse(localStorage.getItem('md_sq')) || {}); } catch { return d; }
+  const d = { comp: 'all', pos: 'all', sort: 'num' };
+  try { return Object.assign(d, JSON.parse(localStorage.getItem('md_sq2')) || {}); } catch { return d; }
 })();
-const saveSq = () => { try { localStorage.setItem('md_sq', JSON.stringify(sqState)); } catch { /* abaikan */ } };
+const saveSq = () => { try { localStorage.setItem('md_sq2', JSON.stringify(sqState)); } catch { /* abaikan */ } };
 
 async function renderSquad(seq, opts) {
   top(`<h1>${tx('Squad')}</h1>`);
@@ -678,7 +686,8 @@ async function renderSquad(seq, opts) {
   catch (e) { if (seq === renderSeq) view(errBox(e.message)); return; }
   if (seq !== renderSeq) return;
   if (sqState.comp !== 'all' && !comps.includes(sqState.comp)) sqState.comp = 'all';
-  view(`<div id="sqf"></div><section class="card sqt" id="sqt"></section>`);
+  if (!SQ_SORT.some(([k]) => k === sqState.sort)) sqState.sort = 'num';
+  view(`<div class="sqf" id="sqf"></div><div id="sqt"></div>`);
   drawSquad();
 }
 
@@ -686,29 +695,40 @@ function drawSquad() {
   if (!SQ) return;
   const { comps, list } = SQ;
   const st = sqState;
-  const compTabs = [['all', tx('All comps')]].concat(comps.map(l => [l, SHORT(l)]));
-  $('sqf').innerHTML = (comps.length > 1 ? seg(compTabs, st.comp, 'data-sqcomp') : '') +
-    `<div class="chips">${POS_F.map(([k, l]) => `<button class="chip${st.pos === k ? ' on' : ''}" data-sqpos="${k}">${l}</button>`).join('')}</div>`;
+  const sel = (name, label, opts2, cur) => `<label class="selbox"><small>${label}</small><span><select data-sqsel="${name}">${opts2.map(([k, l]) => `<option value="${k}"${k === cur ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select>${icon('i-down')}</span></label>`;
+  $('sqf').innerHTML = `<div class="seg pos5" role="tablist">${POS_F.map(([k, l]) => `<button role="tab" aria-selected="${st.pos === k}" class="${st.pos === k ? 'on' : ''}" data-sqpos="${k}">${l}</button>`).join('')}</div>
+    <div class="sel2">${comps.length > 1 ? sel('comp', tx('Competition'), [['all', tx('All competitions')]].concat(comps.map(l => [l, E.compName(l) || SHORT(l)])), st.comp) : ''}
+    ${sel('sort', tx('Sort by'), SQ_SORT, st.sort)}</div>`;
 
   const val = p => {
     const s = st.comp === 'all' ? p : (p.by[st.comp] || { apps: 0, goals: 0, assists: 0 });
     return { apps: s.apps, goals: s.goals, assists: s.assists, age: Number(p.age) || 0 };
   };
-  const rows = list.filter(p => st.pos === 'all' || p.pos === st.pos || (st.pos === 'F' && !POS_NAME[p.pos]))
-    .map(p => ({ p, v: val(p) }));
-  const k = st.sort, dir = st.dir;
+  const rows = list.filter(p => st.pos === 'all' || posOf(p) === st.pos).map(p => ({ p, v: val(p) }));
+  const k = st.sort;
+  const byNum = (a, b) => (Number(a.p.num) || 999) - (Number(b.p.num) || 999) || a.p.name.localeCompare(b.p.name);
   rows.sort((a, b) => {
-    if (k === 'name') return dir * a.p.name.localeCompare(b.p.name);
-    if (k === 'num') return dir * ((Number(a.p.num) || 999) - (Number(b.p.num) || 999));
-    return dir * (a.v[k] - b.v[k]) || (b.v.goals - a.v.goals) || (b.v.apps - a.v.apps) || a.p.name.localeCompare(b.p.name);
+    if (k === 'num') return byNum(a, b);
+    if (k === 'name') return a.p.name.localeCompare(b.p.name);
+    if (k === 'age') return (a.v.age || 99) - (b.v.age || 99) || byNum(a, b);
+    return (b.v[k] - a.v[k]) || (b.v.apps - a.v.apps) || byNum(a, b);
   });
-  const th = (key, label, cls) => `<button class="${cls}${k === key ? ' on' : ''}" data-sqsort="${key}">${label}${k === key ? (dir < 0 ? ' ↓' : ' ↑') : ''}</button>`;
-  $('sqt').innerHTML = `<div class="sq th">${th('name', tx('Player'), 'grow')}${SQ_COLS.map(([c, l]) => th(c, l, 'c')).join('')}</div>
-    ${rows.map(({ p, v }) => `<div class="sq">
-      <span class="grow"><b class="ell">${esc(p.name)}</b><small class="ell">${p.num ? '#' + esc(p.num) + ' · ' : ''}${POS_NAME[p.pos] || esc(p.pos)} · ${esc(p.nat)}${p.injured ? ' · <em>' + tx('injured') + '</em>' : ''}</small></span>
-      <span class="c num dim2">${v.age || '–'}</span>
-      <span class="c num${v.apps ? '' : ' dim'}">${v.apps}</span><span class="c num${v.goals ? ' strong' : ' dim'}">${v.goals}</span><span class="c num${v.assists ? '' : ' dim'}">${v.assists}</span></div>`).join('')
-      || `<div class="empty"><p>${tx('No players.')}</p></div>`}`;
+  const hl = ['apps', 'goals', 'assists'].includes(k) ? k : '';
+  const head = `<div class="sp th"><span class="sp-no"></span><span class="grow"></span>${SQ_COLS.map(([c, l]) => `<span class="c${c === hl ? ' hl' : ''}">${l}</span>`).join('')}</div>`;
+  const row = ({ p, v }) => {
+    const meta = [st.pos === 'all' && k !== 'num' ? POS_ONE[posOf(p)] : '', p.nat, v.age ? tx('{0} yrs', v.age) : ''].filter(Boolean).map(esc);
+    if (p.injured) meta.unshift(`<em>${tx('Injured')}</em>`);
+    return `<div class="sp"><span class="sp-no num">${esc(p.num || '–')}</span>
+      <span class="grow"><b class="ell">${esc(p.name)}</b><small class="ell">${meta.join(', ')}</small></span>
+      ${SQ_COLS.map(([c]) => `<span class="c num${c === hl ? ' hl' : ''}${v[c] ? '' : ' dim'}">${v[c]}</span>`).join('')}</div>`;
+  };
+  let html;
+  if (!rows.length) html = `<div class="empty"><p>${tx('No players in this position.')}</p></div>`;
+  else if (k === 'num') {
+    html = POS_ORDER.map(g => { const r = rows.filter(x => posOf(x.p) === g); return r.length
+      ? `<h2 class="grp">${POS_GROUP[g]} <small>${r.length}</small></h2><section class="card sqc">${head}${r.map(row).join('')}</section>` : ''; }).join('');
+  } else html = `<h2 class="grp">${tx('{0} players', rows.length)}</h2><section class="card sqc">${head}${rows.map(row).join('')}</section>`;
+  $('sqt').innerHTML = html;
 }
 
 // ---------- Detail laga ----------
@@ -1077,54 +1097,114 @@ async function renderTeam(league, id, sub, seq, opts) {
   renderTeam.cur = { ...t, league: dom, color: info.color || '', alt: info.alt || '' };
 }
 
-// ---------- pilih klub ----------
-let PICK = [];
-async function renderPicker(league, seq) {
-  const first = !club;
-  top(first ? `<div class="brand"><span class="mark">${icon('i-ball')}</span><span class="wm">matchday</span></div>`
-    : `<a class="back" href="#/" data-act="back" aria-label="${tx('Back')}">${icon('i-back')}</a><h1 class="sm">${tx('Choose your club')}</h1>`);
-  const lg = E.LEAGUES.find(l => l.id === league);
-  if (!lg) {
-    const rec = recentClubs().filter(c => !club || c.id !== club.id);
-    view(`${first ? `<div class="intro"><h2>${tx('Pick your club')}</h2><p>${tx('Fixtures, live scores, line-ups, stats and standings for the team you support.')}</p></div>` : ''}
-      <input class="search" id="pq" type="search" placeholder="${tx('Search your club')}" autocomplete="off"><div id="pres"></div><div id="plists">
-      ${rec.length ? `<h3 class="month">${tx('Recent')}</h3><div class="recent">${rec.map(c => `<button class="rc" data-act="pick" data-id="${esc(c.id)}" title="${esc(c.full || c.name)}">${crest(c, 36)}<span>${esc(c.abbr || c.name)}</span></button>`).join('')}</div>` : ''}
-      <h3 class="month">${tx('Leagues')}</h3>
-      <section class="card list">${E.LEAGUES.map(l => `<button class="row pick" data-pick-league="${l.id}"><span class="grow"><b>${esc(l.name)}</b><small>${esc(l.country)}</small></span>${icon('i-right', 'chev')}</button>`).join('')}</section></div>`);
-    PICK = rec;
-    $('pq').addEventListener('input', ev => pickSearch(ev.target.value, rec));
-    return;
-  }
-  view(`<div class="pick-h"><button class="chip" data-pick-league="">${icon('i-back')}All leagues</button><b>${esc(lg.name)}</b></div>${loading()}`);
-  let list;
-  try { list = await E.teams(lg.id); } catch (e) { if (seq === renderSeq) view(errBox(/fetch|network/i.test(e.message) ? `Couldn't load ${lg.name} clubs. Check your connection and try again.` : e.message)); return; }
-  if (!list.length) { if (seq === renderSeq) view(errBox(`No clubs found for ${lg.name}.`)); return; }
-  if (seq !== renderSeq) return;
-  PICK = list;
-  view(`<div class="pick-h"><button class="chip" data-pick-league="">${icon('i-back')}All leagues</button><b>${esc(lg.name)}</b></div>
-    <input class="search" id="q" type="search" placeholder="${tx('Search club')}" autocomplete="off">
-    <div class="clubs" id="clubs">${list.map(c => `<button class="club${club && club.id === c.id ? ' on' : ''}" data-act="pick" data-id="${esc(c.id)}" data-n="${esc((c.full + ' ' + c.name + ' ' + c.abbr).toLowerCase())}">${crest(c, 44)}<span>${esc(c.name)}</span></button>`).join('')}</div>`);
-  $('q').addEventListener('input', ev => {
-    const q = ev.target.value.trim().toLowerCase();
-    document.querySelectorAll('#clubs .club').forEach(b => { b.hidden = q && !b.dataset.n.includes(q); });
-  });
+// ---------- sambutan, pilih liga & klub, konfirmasi ----------
+let PICK = [], SEL = null;
+const PICK_LG_KEY = 'md_picklg';
+const REGIONS = [['Indonesia', ['idn.1']], ['Europe', ['eng.1', 'eng.2', 'esp.1', 'ita.1', 'ger.1', 'fra.1', 'ned.1', 'por.1', 'sco.1', 'tur.1']],
+  ['Americas', ['usa.1', 'bra.1', 'arg.1']], ['Asia', ['ksa.1']]];
+const pickLeagueId = () => {
+  try { const s = sessionStorage.getItem(PICK_LG_KEY); if (s && E.LEAGUES.some(l => l.id === s)) return s; } catch { /* abaikan */ }
+  return (club && club.league) || (LANG === 'id' ? 'idn.1' : 'eng.1');
+};
+const obBack = href => `<a class="ob-back" href="${href}" ${href === '#/' && club ? 'data-act="back"' : ''} aria-label="${tx('Back')}">${icon('i-back')}</a>`;
+
+function renderWelcome() {
+  top('');
+  view(`<section class="ob-hero">
+      <svg class="ob-lines" viewBox="0 0 390 520" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 520V20h350v500"/><rect x="95" y="20" width="200" height="110"/><rect x="150" y="20" width="90" height="40"/><path d="M140 130a60 60 0 0 0 110 0"/><circle cx="195" cy="520" r="90"/></g></svg>
+      <div class="ob-wm">matchday</div>
+      <h1 class="ob-t xl">${tx('Fixtures, scores and standings for your club')}</h1>
+      <p>${tx('With line-ups, match stats and goal alerts. Free, no ads.')}</p>
+    </section>
+    <div class="ob-body">
+      <a class="btn big" href="#/klub">${tx('Choose a club')}</a>
+      <p class="ob-note">${tx('No account needed. Your choice is saved on this device.')}</p>
+    </div>`);
 }
 
-async function pickSearch(raw, rec) {
+function renderLeaguePick() {
+  top('');
+  const cur = pickLeagueId();
+  const row = id => { const l = E.LEAGUES.find(x => x.id === id); if (!l) return '';
+    return `<button class="lrow${id === cur ? ' on' : ''}" data-pick-league="${id}"${id === cur ? ' aria-current="true"' : ''}><b>${esc(l.name)}</b><small>${esc(tx(l.country))}</small>${id === cur ? icon('i-check', 'ok') : ''}</button>`; };
+  view(`<div class="ob-h">${obBack('#/klub')}<h1 class="ob-t">${tx('Choose a league')}</h1><p>${tx('Then pick a club from that league.')}</p></div>
+    ${REGIONS.map(([g, ids]) => `<h2 class="grp">${tx(g)}</h2><div class="llist">${ids.map(row).join('')}</div>`).join('')}`);
+}
+
+async function renderPicker(league, seq) {
+  top('');
+  const lgId = league && E.LEAGUES.some(l => l.id === league) ? league : pickLeagueId();
+  try { sessionStorage.setItem(PICK_LG_KEY, lgId); } catch { /* abaikan */ }
+  const lg = E.LEAGUES.find(l => l.id === lgId);
+  if (SEL && SEL.league !== lgId && !(club && SEL.id === club.id)) SEL = null;
+  if (!SEL && club) SEL = club;
+  const rec = recentClubs().filter(c => !club || c.id !== club.id);
+  view(`<div class="ob-h">${obBack(club ? '#/' : '#/')}<h1 class="ob-t">${tx('Choose a club')}</h1><p>${tx('Fixtures, notifications and the app colours will follow this club.')}</p></div>
+    <a class="lg-field" href="#/klub/liga"><span class="grow"><small>${tx('League')}</small><b>${esc(lg.name)}, ${esc(tx(lg.country))}</b></span><span class="link">${tx('Change')}</span></a>
+    <label class="sfield">${icon('i-search')}<input id="pq" type="search" placeholder="${tx('Search clubs in any league')}" autocomplete="off" aria-label="${tx('Search clubs in any league')}"></label>
+    <div id="pres"></div>
+    <div id="plists">
+      ${rec.length ? `<h2 class="grp">${tx('Recently chosen')}</h2><div class="clist">${rec.map(c => clubRow(c, true)).join('')}</div>` : ''}
+      <h2 class="grp">${tx('Clubs in {0}', esc(lg.name))}</h2><div class="clist" id="clubs">${loading()}</div>
+    </div>
+    <div class="ob-cta" id="obcta"></div>`);
+  PICK = rec.slice();
+  drawCta();
+  let list;
+  try { list = await E.teams(lgId); } catch (e) { if (seq === renderSeq && $('clubs')) $('clubs').outerHTML = errBox(/fetch|network/i.test(e.message) ? tx("Couldn't load clubs. Check your connection and try again.") : e.message); return; }
+  if (seq !== renderSeq || !$('clubs')) return;
+  PICK = rec.concat(list);
+  $('clubs').innerHTML = list.length ? list.map(c => clubRow(c)).join('') : `<div class="empty"><p>${tx('No clubs found for this league.')}</p></div>`;
+  $('pq').addEventListener('input', ev => pickSearch(ev.target.value, rec.concat(list)));
+}
+
+function clubRow(c, showLeague) {
+  const on = SEL && SEL.id === c.id;
+  const sub = showLeague ? E.compName(c.league) : (c.full && c.full !== c.name ? c.full : '');
+  return `<button class="crow${on ? ' on' : ''}" data-act="sel" data-id="${esc(c.id)}" aria-pressed="${on}">${crest(c, 32)}<span class="grow"><b>${esc(c.name)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</span>${on ? icon('i-check', 'ok') : ''}</button>`;
+}
+function drawCta() {
+  const el = $('obcta'); if (!el) return;
+  el.innerHTML = SEL
+    ? `<button class="btn big" data-act="pick-go">${club && SEL.id === club.id ? tx('Keep {0}', esc(SEL.name)) : tx('Continue with {0}', esc(SEL.name))}</button>`
+    : `<button class="btn big" disabled>${tx('Select a club first')}</button>`;
+}
+
+async function pickSearch(raw, base) {
   const q = raw.trim().toLowerCase(), res = $('pres'), lists = $('plists');
   if (!res) return;
-  if (q.length < 2) { res.innerHTML = ''; lists.hidden = false; PICK = rec; return; }
+  if (q.length < 2) { res.innerHTML = ''; lists.hidden = false; return; }
   lists.hidden = true;
   const draw = (teams, busy) => {
     const hits = (teams || []).filter(t => (t.full + ' ' + t.name + ' ' + t.abbr).toLowerCase().includes(q)).slice(0, 20);
-    PICK = [...rec, ...hits];
-    res.innerHTML = hits.length ? `<section class="card list">${hits.map(c => `<button class="row pick" data-act="pick" data-id="${esc(c.id)}">${crest(c, 30)}<span class="grow"><b>${esc(c.full || c.name)}</b><small>${esc(E.compName(c.league))}</small></span>${icon('i-right', 'chev')}</button>`).join('')}</section>`
-      : busy ? loading() : `<div class="empty"><p>${tx('No club found for “{0}”. Try picking the league below.', esc(raw.trim()))}</p></div>`;
+    hits.forEach(h => { if (!PICK.some(p => p.id === h.id)) PICK.push(h); });
+    res.innerHTML = hits.length ? `<h2 class="grp">${tx('Results')}</h2><div class="clist">${hits.map(c => clubRow(c, true)).join('')}</div>`
+      : busy ? loading() : `<div class="empty"><p>${tx('No club found for “{0}”. Try changing the league above.', esc(raw.trim()))}</p></div>`;
   };
   if (ALL_TEAMS) return draw(ALL_TEAMS, false);
-  draw([], true);
+  draw(base, true);
   ALL_TEAMS = (await Promise.all(E.LEAGUES.map(l => E.teams(l.id).catch(() => [])))).flat();
   if ($('pq') && $('pq').value.trim().toLowerCase() === q) draw(ALL_TEAMS, false);
+}
+
+function renderReady() {
+  top('');
+  const name = E.CLUB.name;
+  const askNotif = pushSupported() && !notifState() && !(isIOS() && !isStandalone());
+  view(`<section class="ready">
+      <div class="scarf" aria-hidden="true"><i></i></div>
+      <div class="ready-b">
+        <h1 class="ob-t xxl" style="font-size:${Math.min(6, Math.max(2.75, 17 / Math.max(name.length, 1) * 1.9)).toFixed(2)}rem">${esc(name)}</h1>
+        <p>${tx('Matchday now uses the colours of {0}.', esc(E.CLUB.full || name))}</p>
+        <div class="ready-q">
+          ${askNotif ? `<b>${tx('Get notified at kick-off and for every goal?')}</b><small>${tx('You can change this any time in Settings.')}</small>
+          <button class="btn big light" data-act="ready-notif">${tx('Turn on notifications')}</button>
+          <div class="ready-l"><a href="#/">${tx('Not now')}</a><a href="#/klub">${tx('Change club')}</a></div>`
+          : `<a class="btn big light" href="#/">${tx('Open Matchday')}</a>
+          <div class="ready-l"><a href="#/klub">${tx('Change club')}</a></div>`}
+        </div>
+      </div>
+    </section>`);
 }
 
 // ---------- pengaturan ----------
@@ -1199,21 +1279,14 @@ function downloadIcs() {
 
 // ---------- event ----------
 document.addEventListener('click', e => {
-  const t = e.target.closest('[data-tab],[data-league],[data-ssub],[data-lsub],[data-tsub],[data-dtab],[data-act],[data-sqcomp],[data-sqpos],[data-sqsort],[data-pick-league]');
+  const t = e.target.closest('[data-tab],[data-league],[data-ssub],[data-lsub],[data-tsub],[data-dtab],[data-act],[data-sqpos],[data-pick-league]');
   if (!t) return;
   if (t.dataset.tab) { location.replace('#/jadwal' + (t.dataset.tab === 'hasil' ? '/hasil' : '')); return; }
   if (t.dataset.league) { location.replace('#/klasemen/' + t.dataset.league); return; }
   if (t.dataset.lsub) { const { a } = route(); location.replace(`#/liga/${a}/${t.dataset.lsub}`); return; }
   if (t.dataset.tsub) { const { a, b } = route(); location.replace(`#/tim/${a}/${b}/${t.dataset.tsub}`); return; }
   if (t.dataset.ssub) { const { a } = route(); location.replace(`#/klasemen/${a || dom()}/${t.dataset.ssub}`); return; }
-  if (t.dataset.sqcomp) { sqState.comp = t.dataset.sqcomp; saveSq(); drawSquad(); return; }
   if (t.dataset.sqpos) { sqState.pos = t.dataset.sqpos; saveSq(); drawSquad(); return; }
-  if (t.dataset.sqsort) {
-    const key = t.dataset.sqsort;
-    if (sqState.sort === key) sqState.dir = -sqState.dir;
-    else { sqState.sort = key; sqState.dir = key === 'name' || key === 'num' ? 1 : -1; }
-    saveSq(); drawSquad(); return;
-  }
   if (t.dataset.dtab) {
     detailTab = t.dataset.dtab;
     document.querySelectorAll('[data-dtab]').forEach(b => { const on = b.dataset.dtab === detailTab; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
@@ -1269,11 +1342,36 @@ document.addEventListener('click', e => {
   }
   if (act === 'dl-ics') downloadIcs();
   if ('pickLeague' in t.dataset) { location.replace('#/klub' + (t.dataset.pickLeague ? '/' + t.dataset.pickLeague : '')); return; }
-  if (act === 'pick') {
-    e.preventDefault();
+  if (act === 'sel') {
     const c = PICK.find(x => x.id === t.dataset.id) || recentClubs().find(x => x.id === t.dataset.id);
-    if (c) { useClub(c); snack(tx('Following {0}', c.full || c.name)); location.hash = '#/'; render(); }
+    if (!c) return;
+    SEL = c;
+    document.querySelectorAll('.crow').forEach(b => {
+      const on = b.dataset.id === c.id; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on);
+      const ok = b.querySelector('.ok'); if (on && !ok) b.insertAdjacentHTML('beforeend', icon('i-check', 'ok')); if (!on && ok) ok.remove();
+    });
+    drawCta(); return;
   }
+  if (act === 'pick-go') {
+    if (!SEL) return;
+    if (club && SEL.id === club.id) { location.replace('#/'); return; }
+    useClub(SEL); SEL = null;
+    try { sessionStorage.removeItem(PICK_LG_KEY); } catch { /* abaikan */ }
+    location.replace('#/siap'); return;
+  }
+  if (act === 'ready-notif') {
+    t.disabled = true; t.textContent = tx('Turning on…');
+    notifOn().then(() => { snack(tx('Notifications on')); location.replace('#/'); },
+      err => { t.disabled = false; t.textContent = tx('Turn on notifications'); snack(tx('Could not turn on: {0}', err.message)); });
+    return;
+  }
+});
+
+document.addEventListener('change', e => {
+  const t = e.target.closest('[data-sqsel]');
+  if (!t) return;
+  sqState[t.dataset.sqsel] = t.value; saveSq(); drawSquad();
+  const n = document.querySelector(`[data-sqsel="${t.dataset.sqsel}"]`); if (n) n.focus();
 });
 
 window.addEventListener('hashchange', () => {
@@ -1283,13 +1381,13 @@ window.addEventListener('hashchange', () => {
   render();
 });
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') render({ fresh: true });
+  if (document.visibilityState === 'visible' && club && !/^(klub|siap)$/.test(route().r)) render({ fresh: true });
 });
 
 // ---------- mulai ----------
 render().then(() => {
   // muat ulang di belakang layar kalau data dari cache sudah agak lama
-  if (route().r === 'home' || route().r === 'jadwal') loadMatches(true).then(() => { if (/^(home|jadwal)$/.test(route().r)) render(); });
+  if (club && (route().r === 'home' || route().r === 'jadwal')) loadMatches(true).then(() => { if (/^(home|jadwal)$/.test(route().r)) render(); });
 });
 
 // bahasa: atribut <html lang> & label navigasi bawah (HTML statis)

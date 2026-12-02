@@ -85,6 +85,27 @@ const ID = {
   "Couldn't reach the match data service. Try again in a moment.": 'Layanan data laga tidak bisa dihubungi. Coba lagi sebentar lagi.',
   'Offline · showing saved data': 'Offline · menampilkan data tersimpan', 'Updating…': 'Memperbarui…',
   'Preparing image…': 'Menyiapkan gambar…', 'Image saved': 'Gambar tersimpan', 'Could not create image': 'Gagal membuat gambar',
+  // v2.7 sambutan, pilih klub, skuad
+  'Fixtures, scores and standings for your club': 'Jadwal, skor, dan klasemen klubmu',
+  'With line-ups, match stats and goal alerts. Free, no ads.': 'Lengkap dengan line-up, statistik laga, dan notifikasi gol. Gratis, tanpa iklan.',
+  'Choose a club': 'Pilih klub', 'Choose a league': 'Pilih liga', 'Then pick a club from that league.': 'Setelah itu, kamu bisa memilih klub dari liga tersebut.',
+  'No account needed. Your choice is saved on this device.': 'Tidak perlu akun. Pilihanmu tersimpan di perangkat ini.',
+  'Fixtures, notifications and the app colours will follow this club.': 'Jadwal, notifikasi, dan warna aplikasi akan mengikuti klub ini.',
+  'Search clubs in any league': 'Cari klub di liga mana pun', 'Recently chosen': 'Terakhir dipilih', 'Clubs in {0}': 'Klub di {0}',
+  'Continue with {0}': 'Lanjut dengan {0}', 'Keep {0}': 'Tetap dengan {0}', 'Select a club first': 'Pilih satu klub dulu',
+  'No clubs found for this league.': 'Tidak ada klub untuk liga ini.', "Couldn't load clubs. Check your connection and try again.": 'Daftar klub gagal dimuat. Periksa koneksi lalu coba lagi.',
+  'No club found for “{0}”. Try changing the league above.': 'Klub “{0}” tidak ditemukan. Coba ganti liganya di atas.',
+  'Matchday now uses the colours of {0}.': 'Matchday sekarang memakai warna {0}.', 'Get notified at kick-off and for every goal?': 'Dapat notifikasi saat kick-off dan setiap gol?',
+  'You can change this any time in Settings.': 'Bisa diubah kapan saja di Pengaturan.', 'Not now': 'Nanti saja', 'Open Matchday': 'Buka Matchday',
+  'Europe': 'Eropa', 'Americas': 'Amerika', 'Asia': 'Asia',
+  'England': 'Inggris', 'Spain': 'Spanyol', 'Italy': 'Italia', 'Germany': 'Jerman', 'France': 'Prancis', 'Netherlands': 'Belanda',
+  'Scotland': 'Skotlandia', 'Saudi Arabia': 'Arab Saudi', 'USA': 'Amerika Serikat', 'Brazil': 'Brasil',
+  'GK': 'Kiper', 'Defence': 'Bek', 'Midfield': 'Gelandang', 'Attack': 'Penyerang',
+  'Goalkeepers': 'Kiper', 'Defenders': 'Bek', 'Midfielders': 'Gelandang', 'Forwards': 'Penyerang',
+  'Goalkeeper': 'Kiper', 'Defender': 'Bek', 'Midfielder': 'Gelandang', 'Forward': 'Penyerang',
+  'Shirt number': 'Nomor punggung', 'Most goals': 'Gol terbanyak', 'Most assists': 'Assist terbanyak', 'Most appearances': 'Main terbanyak',
+  'Youngest': 'Termuda', 'Name': 'Nama', 'Sort by': 'Urutkan', 'Competition': 'Kompetisi', 'All competitions': 'Semua kompetisi',
+  '{0} yrs': '{0} th', '{0} players': '{0} pemain', 'No players in this position.': 'Tidak ada pemain di posisi ini.',
   'Permission denied': 'Izin ditolak'
 };
 

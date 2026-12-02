@@ -1,9 +1,9 @@
 :root {
   --bg: #F3F2F5; --surface: #FFFFFF; --text: #17131A; --muted: #6C6672; --line: #ECE9EF; --chip: #EAE7EE;
-  --band: var(--c-band, #8E0039); --band-2: var(--c-band2, #5C0628); --on-band: #FFFFFF; --on-band-muted: rgba(255,255,255,.74); --on-band-soft: rgba(255,255,255,.14);
-  --brand: var(--c-brand, #A50044); --brand-text: var(--c-text, #A50044); --stripe: var(--c-stripe, #004D98); --gold: #EDBB00;
+  --band: var(--c-band, #13472F); --band-2: var(--c-band2, #0B2A1B); --on-band: #FFFFFF; --on-band-muted: rgba(255,255,255,.74); --on-band-soft: rgba(255,255,255,.14);
+  --brand: var(--c-brand, #13472F); --brand-text: var(--c-text, #13472F); --stripe: var(--c-stripe, #004D98); --gold: #EDBB00;
   --win: #1E8E4E; --draw: #8C8792; --loss: #E0452B;
-  --me: var(--c-me, rgba(165,0,68,.07));
+  --me: var(--c-me, rgba(19,71,47,.08));
   --shadow: 0 1px 2px rgba(23,19,26,.05), 0 8px 20px -14px rgba(23,19,26,.25);
   --r: 18px; --nav-h: 64px;
   --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
@@ -13,16 +13,16 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --bg: #0E0B0F; --surface: #19151A; --text: #F1EDF2; --muted: #A49DA7; --line: #29232B; --chip: #241F26;
-    --band: var(--c-band-d, #6A0A30); --band-2: var(--c-band2-d, #3A0519); --brand: var(--c-brand-d, #E0457F); --brand-text: var(--c-text-d, #FF7AA8);
-    --win: #3CC07A; --draw: #9A94A0; --loss: #FF7058; --me: var(--c-me-d, rgba(255,122,168,.09));
+    --band: var(--c-band-d, #0F3523); --band-2: var(--c-band2-d, #08200F); --brand: var(--c-brand-d, #4FB07F); --brand-text: var(--c-text-d, #7FD3A6);
+    --win: #3CC07A; --draw: #9A94A0; --loss: #FF7058; --me: var(--c-me-d, rgba(127,211,166,.1));
     --shadow: 0 0 0 1px rgba(255,255,255,.04);
     color-scheme: dark;
   }
 }
 :root[data-theme="dark"] {
     --bg: #0E0B0F; --surface: #19151A; --text: #F1EDF2; --muted: #A49DA7; --line: #29232B; --chip: #241F26;
-    --band: var(--c-band-d, #6A0A30); --band-2: var(--c-band2-d, #3A0519); --brand: var(--c-brand-d, #E0457F); --brand-text: var(--c-text-d, #FF7AA8);
-    --win: #3CC07A; --draw: #9A94A0; --loss: #FF7058; --me: var(--c-me-d, rgba(255,122,168,.09));
+    --band: var(--c-band-d, #0F3523); --band-2: var(--c-band2-d, #08200F); --brand: var(--c-brand-d, #4FB07F); --brand-text: var(--c-text-d, #7FD3A6);
+    --win: #3CC07A; --draw: #9A94A0; --loss: #FF7058; --me: var(--c-me-d, rgba(127,211,166,.1));
     --shadow: 0 0 0 1px rgba(255,255,255,.04);
     color-scheme: dark;
 }
@@ -491,3 +491,96 @@ a.h-team { color: inherit; }
 .support .soon { margin: 0; font-weight: 700; color: var(--muted); }
 .offline-bar { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(76px + env(safe-area-inset-bottom)); z-index: 40; background: #333; color: #fff; font-size: 0.8125rem; font-weight: 650; padding: 8px 14px; border-radius: 18px; box-shadow: var(--shadow); display: none; }
 body.offline .offline-bar { display: block; }
+
+/* ---------- v2.7: sambutan, pilih liga/klub, konfirmasi ---------- */
+:root { --display: "Big Shoulders Display", "Arial Narrow", "Roboto Condensed", sans-serif; --pitch: #13472F; --chalk: #F2F3EE; }
+body.bleed .top { display: none; }
+body.bleed { padding-bottom: 24px; }
+.ob-t { margin: 0; font-family: var(--display); font-weight: 900; font-size: 2.5rem; line-height: 1; letter-spacing: 0; }
+.ob-t.xl { font-size: 3.5rem; line-height: .92; }
+.ob-t.xxl { font-size: 6rem; line-height: .86; }
+.ob-h { padding: calc(env(safe-area-inset-top) + 20px) 4px 18px; }
+.ob-h p { margin: 8px 0 0; color: var(--muted); font-size: 0.9375rem; line-height: 1.5; max-width: 34em; }
+.ob-back { display: grid; place-items: center; width: 44px; height: 44px; margin: -8px 0 6px -12px; color: var(--text); }
+.ob-back .i { width: 22px; height: 22px; }
+.btn.big { width: 100%; min-height: 54px; border-radius: 6px; font-size: 1rem; }
+.btn[disabled] { background: var(--chip); color: var(--muted); cursor: default; }
+.btn.light { background: var(--on-band); color: var(--band); }
+.grp { margin: 22px 4px 8px; font-size: 0.8125rem; font-weight: 700; color: var(--muted); }
+.grp small { font-weight: 600; margin-left: 4px; opacity: .8; }
+
+/* sambutan */
+#view:has(.ob-hero) { padding: 0; max-width: none; }
+.ob-hero { position: relative; overflow: hidden; background: var(--pitch); color: var(--chalk); min-height: 62vh; display: flex; flex-direction: column; justify-content: flex-end; padding: calc(env(safe-area-inset-top) + 24px) 24px 32px; }
+.ob-lines { position: absolute; inset: 0; width: 100%; height: 100%; color: var(--chalk); opacity: .2; }
+.ob-hero > *:not(svg) { position: relative; max-width: 520px; }
+.ob-wm { position: absolute !important; top: calc(env(safe-area-inset-top) + 18px); left: 24px; font-family: var(--display); font-weight: 900; font-size: 1.75rem; }
+.ob-hero p { margin: 14px 0 0; font-size: 1rem; line-height: 1.55; color: #D8E3DC; }
+.ob-body { max-width: 520px; margin: 0 auto; padding: 24px 24px 0; }
+.ob-body .btn.big { background: var(--pitch); }
+.ob-note { margin: 12px 0 0; font-size: 0.875rem; line-height: 1.5; color: var(--muted); }
+
+/* pilih liga & klub */
+.lg-field, .sfield { display: flex; align-items: center; gap: 12px; background: var(--surface); border-radius: 6px; }
+.lg-field { min-height: 58px; padding: 0 14px; border: 2px solid var(--text); }
+.lg-field small { display: block; font-size: 0.75rem; font-weight: 600; color: var(--muted); }
+.lg-field b { font-size: 1rem; }
+.sfield { min-height: 50px; margin-top: 10px; padding: 0 14px; border: 2px solid var(--line); }
+.sfield:focus-within { border-color: var(--text); }
+.sfield .i { color: var(--muted); width: 18px; height: 18px; }
+.sfield input { flex: 1; min-width: 0; border: 0; background: transparent; font: inherit; font-size: 1rem; color: var(--text); outline: none; min-height: 46px; }
+.clist, .llist { border-top: 1px solid var(--line); margin: 0 -16px; }
+.crow, .lrow { width: 100%; display: flex; align-items: center; gap: 14px; min-height: 58px; padding: 6px 20px; border-bottom: 1px solid var(--line); text-align: left; border-left: 6px solid transparent; }
+.crow .grow b, .lrow b { font-size: 1rem; font-weight: 650; }
+.crow .grow small { display: block; }
+.crow.on, .lrow.on { background: var(--me); border-left-color: var(--brand); }
+.crow.on b, .lrow.on b { font-weight: 800; }
+.crow .ok, .lrow .ok { color: var(--brand-text); width: 22px; height: 22px; }
+.lrow b { flex: 1; }
+.lrow small { color: var(--muted); font-size: 0.8125rem; }
+.ob-cta { position: sticky; bottom: 0; margin: 16px -16px 0; padding: 12px 16px calc(env(safe-area-inset-bottom) + 12px); background: var(--bg); border-top: 1px solid var(--line); }
+body.onboard:not(:has(.ready)) .btn.big:not([disabled]) { background: var(--band); }
+
+/* konfirmasi */
+#view:has(.ready) { padding: 0; max-width: none; }
+.ready { min-height: 100vh; min-height: 100dvh; background: var(--band); color: var(--on-band); display: flex; flex-direction: column; }
+.scarf { flex: 0 0 34vh; display: flex; align-items: flex-end; padding-bottom: 18px;
+  background: linear-gradient(180deg, var(--band) 0 38%, var(--stripe) 38% 46%, var(--band) 46% 56%, var(--stripe) 56% 64%, var(--band) 64%); }
+.scarf i { display: block; width: 100%; height: 24px; background: repeating-linear-gradient(90deg, var(--on-band) 0 4px, transparent 4px 12px); opacity: .9; }
+.ready-b { flex: 1; display: flex; flex-direction: column; padding: 8px 24px calc(env(safe-area-inset-bottom) + 20px); max-width: 560px; width: 100%; margin: 0 auto; }
+.ready-b > p { margin: 16px 0 0; font-size: 1.0625rem; line-height: 1.55; color: var(--on-band-muted); }
+.ready-q { margin-top: auto; padding-top: 22px; border-top: 2px dashed var(--on-band-soft); display: flex; flex-direction: column; }
+.ready-q b { font-size: 1rem; }
+.ready-q small { margin: 4px 0 16px; font-size: 0.875rem; color: var(--on-band-muted); }
+.ready-l { display: flex; justify-content: space-between; margin-top: 6px; }
+.ready-l a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; text-decoration: underline; text-underline-offset: 4px; }
+:focus-visible { outline: 3px solid #F2C230; outline-offset: 2px; }
+
+/* ---------- v2.7: skuad ---------- */
+.sqf { margin-top: 16px; }
+.seg.pos5 { margin-top: 0; }
+.seg.pos5 button { font-size: 0.8125rem; padding: 0 2px; }
+.sel2 { display: flex; gap: 8px; margin-top: 10px; }
+.selbox { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; background: var(--surface); border-radius: 12px; box-shadow: var(--shadow); padding: 7px 12px 6px; }
+.selbox small { font-size: 0.75rem; font-weight: 600; color: var(--muted); }
+.selbox span { position: relative; display: flex; align-items: center; }
+.selbox select { appearance: none; -webkit-appearance: none; width: 100%; min-height: 28px; border: 0; background: transparent; font: inherit; font-size: 0.9375rem; font-weight: 700; color: var(--text); padding-right: 22px; text-overflow: ellipsis; cursor: pointer; }
+.selbox select:focus-visible { outline: none; }
+.selbox:focus-within { outline: 2px solid var(--brand); }
+.selbox .i { position: absolute; right: 0; width: 18px; height: 18px; color: var(--muted); pointer-events: none; }
+.sqc { padding-top: 6px; padding-bottom: 6px; }
+.sp { display: flex; align-items: center; gap: 12px; min-height: 58px; border-top: 1px solid var(--line); }
+.sp.th { min-height: 30px; border-top: 0; font-size: 0.75rem; font-weight: 700; color: var(--muted); }
+.sp.th + .sp { border-top: 0; }
+.sp-no { flex: none; width: 34px; text-align: center; font-family: var(--display); font-weight: 800; font-size: 1.5rem; line-height: 1; color: var(--brand-text); }
+.sp .grow { min-width: 0; }
+.sp .grow b { font-size: 0.9375rem; font-weight: 650; }
+.sp .grow small { font-size: 0.8125rem; }
+.sp em { font-style: normal; color: var(--loss); font-weight: 700; }
+.sp .c { flex: none; width: 36px; text-align: center; font-size: 0.9375rem; font-weight: 650; }
+.sp.th .c { font-size: 0.75rem; font-weight: 700; }
+.sp .c.dim { color: var(--muted); opacity: .55; font-weight: 500; }
+.sp .c.hl { color: var(--brand-text); font-weight: 800; }
+.sp.th .c.hl { color: var(--brand-text); }
+.ell { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
+@media (max-width: 360px) { .sp .c { width: 30px; } .sp-no { width: 28px; font-size: 1.3rem; } }
