@@ -57,6 +57,11 @@ export default {
         return new Response(body, { headers: { 'Content-Type': 'text/calendar; charset=utf-8', 'Cache-Control': 'public, max-age=3600', ...cors } });
       }
 
+      if (url.pathname === '/status') {
+        const t = await env.DB.prepare(`SELECT data FROM state WHERE event = 'tick'`).first();
+        const n = await env.DB.prepare('SELECT COUNT(*) AS n FROM subs').first();
+        return json({ subscribers: n ? n.n : 0, lastTick: t ? JSON.parse(t.data) : null });
+      }
       // diagnosa: status mentah dari ESPN untuk satu path
       if (url.pathname === '/diag') {
         const p = url.searchParams.get('p') || '/esp.1/teams/83/schedule';
@@ -71,7 +76,7 @@ export default {
         }
         return json(out);
       }
-      return json({ ok: true, service: 'matchday-push', version: '1.0.1' });
+      return json({ ok: true, service: 'matchday-push', version: '1.1.0' });
     } catch (e) {
       return json({ error: String(e && e.message || e) }, 500);
     }
@@ -122,16 +127,46 @@ async function tick(env) {
   const teams = new Set(subs.map(s => s.team));
   const comps = [...new Set(subs.flatMap(s => s.comps.split(',')))].slice(0, 30);
   const now = Date.now();
-  const range = `${ymd(now - 864e5)}-${ymd(now + 864e5)}`;
+  // ESPN: scoreboard hanya menerima SATU tanggal (rentang ditolak 400), dan tanggalnya waktu AS timur.
+  // Ambil tanggal yang mencakup jendela pantau (4 jam lalu s.d. 80 menit lagi), untuk EST maupun EDT.
+  const days = [...new Set([now - 4 * 3600000, now, now + 80 * 60000].flatMap(t => [ymd(t - 5 * 3600000), ymd(t - 4 * 3600000)]))];
 
-  const boards = await Promise.all(comps.map(c => espn(`/${c}/scoreboard?dates=${range}`).then(d => [c, d]).catch(() => [c, null])));
+  // cache ringan per kompetisi+tanggal supaya tidak memukul ESPN tiap menit untuk kompetisi yang sepi
+  const keys = comps.flatMap(c => days.map(d => `c:${c}:${d}`));
+  const cacheRows = (await env.DB.prepare(`SELECT event, data FROM state WHERE event IN (${keys.map((_, i) => '?' + (i + 1)).join(',')})`).bind(...keys).all()).results;
+  const cache = Object.fromEntries(cacheRows.map(r => [r.event, JSON.parse(r.data)]));
+  const jobs = [];
+  for (const c of comps) for (const d of days) {
+    const k = `c:${c}:${d}`, h = cache[k];
+    // lewati kalau dicek < 30 menit lalu dan tidak ada laga klub pelanggan yang dekat/berjalan
+    if (h && now - h.t < 30 * 60000 && (h.next == null || h.next - now > 90 * 60000) && !h.live) continue;
+    jobs.push(espn(`/${c}/scoreboard?dates=${d}`).then(data => [c, d, data]).catch(() => [c, d, null]));
+  }
+  const boards = await Promise.all(jobs.slice(0, 45));
   const events = new Map();
-  boards.forEach(([c, d]) => d && (d.events || []).forEach(e => {
-    const m = norm(e, c);
-    if (teams.has(m.home.id) || teams.has(m.away.id)) events.set(m.id, m);
-  }));
+  const cacheWrites = [];
+  boards.forEach(([c, d, data]) => {
+    if (!data) return;
+    let next = null, live = false;
+    (data.events || []).forEach(e => {
+      const m = norm(e, c);
+      if (!(teams.has(m.home.id) || teams.has(m.away.id))) return;
+      events.set(m.id, m);
+      if (m.state === 'in') live = true;
+      if (m.state === 'pre' && m.date > now && (next == null || m.date < next)) next = m.date;
+      if (m.state === 'post' && now - m.date < 150 * 60000) live = true;   // baru selesai: pantau sampai FT tercatat
+    });
+    cacheWrites.push(env.DB.prepare(`INSERT INTO state (event, data, updated) VALUES (?1, ?2, ?3)
+      ON CONFLICT(event) DO UPDATE SET data = ?2, updated = ?3`).bind(`c:${c}:${d}`, JSON.stringify({ t: now, next, live }), now).run());
+  });
+  await Promise.all(cacheWrites);
   // hanya laga yang relevan sekarang: mulai ≤ 80 menit lagi, sedang jalan, atau baru selesai
   const watch = [...events.values()].filter(m => !m.tbd && m.date - now < 80 * 60000 && now - m.date < 4 * 3600000);
+  const failed = boards.filter(b => !b[2]).length;
+  await env.DB.prepare(`INSERT INTO state (event, data, updated) VALUES ('tick', ?1, ?2) ON CONFLICT(event) DO UPDATE SET data = ?1, updated = ?2`)
+    .bind(JSON.stringify({ at: new Date(now).toISOString(), subs: subs.length, days, fetched: boards.length, failed,
+      upcoming: [...events.values()].filter(m => m.date > now).sort((a, b) => a.date - b.date).slice(0, 3).map(m => `${m.home.name} vs ${m.away.name} @ ${new Date(m.date).toISOString()}`),
+      watching: watch.map(m => `${m.home.name} ${m.home.score ?? ''}-${m.away.score ?? ''} ${m.away.name} (${m.state})`) }), now).run();
   if (!watch.length) return;
 
   const ids = watch.map(m => m.id);
