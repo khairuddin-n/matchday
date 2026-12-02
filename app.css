@@ -692,3 +692,6 @@ a.lp { display: flex; }
 .row .icon-btn.sm { box-shadow: none; background: transparent; color: var(--muted); width: 44px; height: 44px; }
 .row > .i:first-child { color: var(--muted); }
 .sub-row { padding-left: 16px; }
+.row .val { flex: none; font-size: 0.875rem; font-weight: 650; color: var(--muted); max-width: 45%; text-align: right; }
+.sheet .btn.big { margin-top: 12px; }
+.sheet { max-height: 85vh; overflow-y: auto; }

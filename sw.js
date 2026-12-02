@@ -1,6 +1,6 @@
 // Halaman: network-first (supaya HP tidak tertahan di versi lama). Aset: cache-first per versi.
 // Data ESPN tidak lewat cache SW (app.js menyimpan data terakhir sendiri). Logo klub di-cache.
-const VERSION = '2.10.0';
+const VERSION = '2.10.1';
 const CACHE = 'md-' + VERSION;
 const IMG = 'md-img';
 const SHELL = ['./', 'index.html', 'app.css?v=' + VERSION, 'app.js?v=' + VERSION, 'espn.js', 'share.js', 'i18n.js', 'manifest.webmanifest', 'icons/logo.svg', 'icons/icon-192.png'];

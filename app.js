@@ -2,7 +2,7 @@ import * as E from './espn.js';
 import { drawCard, drawLineup, drawTable, shareBlob } from './share.js';
 import { tx, LANG, LANG_PREF, LOCALE, setLang } from './i18n.js';
 
-const VERSION = '2.10.0';
+const VERSION = '2.10.1';
 const BARCA_ICS = 'https://khairuddin-n.github.io/matchday/barca.ics';
 // Donasi (rilis 3). Kosong = placeholder "Coming soon". Isi dengan link halaman Saweria/Trakteer.
 const DONATE = { url: '', via: 'Saweria' };
@@ -574,6 +574,38 @@ function openFeedback() {
   document.addEventListener('keydown', key);
   document.body.appendChild(el);
   requestAnimationFrame(() => { el.classList.add('in'); el.querySelector('#fb-t').focus(); });
+}
+function pickQuiet(st, hours, save) {
+  openSheet(tx('Quiet hours start'), hours.map(h => [String(h), hh(h), Number(st.prefs.qFrom) === h]), a => {
+    setTimeout(() => openSheet(tx('Quiet hours end'), hours.map(h => [String(h), hh(h), Number(st.prefs.qTo) === h]), b => save({ ...st.prefs, quiet: true, qFrom: Number(a), qTo: Number(b) })), 220);
+  });
+}
+// lembar jenis notifikasi: sakelar banyak pilihan, disimpan saat ditutup
+function openKinds() {
+  const st = notifState(); if (!st) return;
+  const prefs = { ...st.prefs };
+  const el = document.createElement('div');
+  el.className = 'sheet-bg';
+  const draw = () => `<div class="sheet" role="dialog" aria-modal="true" aria-label="${tx('What to notify')}"><div class="sheet-grip"></div><h3>${tx('What to notify')}</h3>
+    ${NOTIF_TYPES.map(([k, label, sub]) => `<button class="row pick" data-k="${k}" role="switch" aria-checked="${!!prefs[k]}"><span class="grow"><b>${label}</b>${sub ? `<small>${sub}</small>` : ''}</span><span class="sw${prefs[k] ? ' on' : ''}"></span></button>`).join('')}
+    <button class="btn big" data-done>${tx('Finish')}</button></div>`;
+  el.innerHTML = draw();
+  const close = () => {
+    el.classList.remove('in'); document.removeEventListener('keydown', key); setTimeout(() => el.remove(), 180);
+    if (JSON.stringify(prefs) !== JSON.stringify(st.prefs)) {
+      try { localStorage.setItem(NOTIF_KEY, JSON.stringify({ ...st, prefs })); } catch { /* abaikan */ }
+      renderSettings(); notifOn(prefs).catch(() => snack(tx('Could not save, try again')));
+    }
+  };
+  const key = ev => { if (ev.key === 'Escape') close(); };
+  el.addEventListener('click', ev => {
+    const b = ev.target.closest('[data-k]');
+    if (b) { prefs[b.dataset.k] = !prefs[b.dataset.k]; b.setAttribute('aria-checked', prefs[b.dataset.k]); b.querySelector('.sw').classList.toggle('on', prefs[b.dataset.k]); return; }
+    if (ev.target.closest('[data-done]') || ev.target === el) close();
+  });
+  document.addEventListener('keydown', key);
+  document.body.appendChild(el);
+  requestAnimationFrame(() => el.classList.add('in'));
 }
 function openCompSheet(cur) {
   const list = standComps();
@@ -1469,10 +1501,10 @@ function renderSettings() {
       ${follows().length < 4 ? `<a class="row pick" href="#/ikuti">${icon('i-plus')}<span class="grow"><b>${tx('Follow another club')}</b><small>${tx('Get its notifications and see its fixtures')}</small></span>${icon('i-right', 'chev')}</a>` : ''}</section>
     ${notifSection()}
     <h3 class="month">${tx('Appearance')}</h3>
-    <section class="card list prefs">
-      <div class="pref"><span>${tx('Theme')}</span><div class="seg mini">${Object.keys(THEMES).map(k => `<button class="${getTheme() === k ? 'on' : ''}" aria-pressed="${getTheme() === k}" data-act="set-theme" data-theme="${k}">${({ system: tx('Auto'), light: tx('Light'), dark: tx('Dark') })[k]}</button>`).join('')}</div></div>
-      <div class="pref"><span>${tx('Time zone')}</span><div class="seg mini">${[['auto', tx('Auto')], ...Object.entries(TZS)].map(([k, l]) => `<button class="${TZ_PREF === k ? 'on' : ''}" aria-pressed="${TZ_PREF === k}" data-act="set-tz" data-tz="${k}">${l}</button>`).join('')}</div></div>
-      <div class="pref"><span>${tx('Language')}</span><div class="seg mini">${[['auto', tx('Auto')], ['en', 'EN'], ['id', 'ID']].map(([k, l]) => `<button class="${LANG_PREF === k ? 'on' : ''}" aria-pressed="${LANG_PREF === k}" data-act="set-lang" data-lang="${k}"${k === 'en' ? ' aria-label="English"' : k === 'id' ? ' aria-label="Bahasa Indonesia"' : ''}>${l}</button>`).join('')}</div></div>
+    <section class="card list">
+      ${prefRow('theme', tx('Theme'), THEME_OPTS().find(([k]) => k === getTheme())[1])}
+      ${prefRow('tz', tx('Time zone'), TZ_OPTS().find(([k]) => k === TZ_PREF)[1])}
+      ${prefRow('lang', tx('Language'), LANG_OPTS().find(([k]) => k === LANG_PREF)[1])}
     </section>
     <h3 class="month">${tx('Watch')}</h3>
     <section class="card list"><button class="row pick" data-act="set-watch">${icon('i-play')}<span class="grow"><b>${tx('Streaming link')}</b><small>${getWatch() ? esc(getWatch()) : tx('Shown as a "Watch" button when a match is about to start')}</small></span><span class="link">${getWatch() ? tx('Edit') : tx('Add')}</span></button></section>
@@ -1493,6 +1525,11 @@ const donateLink = () => DONATE.url
   ? `<a class="donate-l" href="${esc(DONATE.url)}" target="_blank" rel="noopener">${icon('i-heart')}${tx('Support Matchday')}</a>`
   : `<button class="donate-l" data-act="donate-soon">${icon('i-heart')}${tx('Support Matchday')}</button>`;
 
+const THEME_OPTS = () => [['system', tx('Auto (follow phone)')], ['light', tx('Light')], ['dark', tx('Dark')]];
+const TZ_OPTS = () => [['auto', tx('Auto (follow phone)')], ['Asia/Jakarta', 'WIB'], ['Asia/Makassar', 'WITA'], ['Asia/Jayapura', 'WIT']];
+const LANG_OPTS = () => [['auto', tx('Auto (follow phone)')], ['id', 'Bahasa Indonesia'], ['en', 'English']];
+const shortAuto = v => (v === tx('Auto (follow phone)') ? tx('Auto') : v);
+const prefRow = (k, label, val) => `<button class="row pick" data-act="pref-sheet" data-k="${k}"><span class="grow"><b>${label}</b></span><span class="val">${esc(shortAuto(val))}</span>${icon('i-right', 'chev')}</button>`;
 const hh = h => `${String(Number(h) || 0).padStart(2, '0')}.00`;
 function notifSection() {
   if (!PUSH_API) return '';
@@ -1503,11 +1540,11 @@ function notifSection() {
   } else if (!st) {
     body = `<button class="row pick" data-act="notif-on">${icon('i-bell')}<span class="grow"><b>${tx('Turn on notifications')}</b><small>${tx('Goals, line-ups, kick-off and full time for {0}', esc([short(), ...follows().map(c => c.name)].join(', ')))}</small></span><span class="link">${tx('Turn on')}</span></button>`;
   } else {
-    body = NOTIF_TYPES.map(([k, label, sub]) => `<button class="row pick" data-act="notif-pref" data-k="${k}"><span class="grow"><b>${label}</b>${sub ? `<small>${sub}</small>` : ''}</span><span class="sw${st.prefs[k] ? ' on' : ''}" role="switch" aria-checked="${!!st.prefs[k]}"></span></button>`).join('') +
-      `<button class="row pick" data-act="notif-pref" data-k="quiet"><span class="grow"><b>${tx('Quiet hours')}</b><small>${tx('No sound {0}–{1}, except goals', hh(st.prefs.qFrom ?? 0), hh(st.prefs.qTo ?? 6))}</small></span><span class="sw${st.prefs.quiet ? ' on' : ''}" role="switch" aria-checked="${!!st.prefs.quiet}"></span></button>
-       ${st.prefs.quiet ? `<button class="row pick sub-row" data-act="quiet-time"><span class="grow"><b>${tx('Quiet hours time')}</b></span><span class="link">${hh(st.prefs.qFrom ?? 0)}–${hh(st.prefs.qTo ?? 6)}</span></button>` : ''}
-       <button class="row pick" data-act="notif-test">${icon('i-bell')}<span class="grow"><b>${tx('Send a test notification')}</b></span></button>
-       <button class="row pick" data-act="notif-off"><span class="grow"><b class="danger">${tx('Turn off notifications')}</b></span></button>`;
+    const on = NOTIF_TYPES.filter(([k]) => st.prefs[k]).length;
+    body = `<button class="row pick" data-act="notif-off"><span class="grow"><b>${tx('Notifications')}</b><small>${tx('On for {0}', esc([short(), ...follows().map(c => c.name)].join(', ')))}</small></span><span class="sw on" role="switch" aria-checked="true" aria-label="${tx('Turn off notifications')}"></span></button>
+      <button class="row pick" data-act="notif-kinds"><span class="grow"><b>${tx('What to notify')}</b><small>${tx('{0} of {1} on', on, NOTIF_TYPES.length)}</small></span>${icon('i-right', 'chev')}</button>
+      <button class="row pick" data-act="quiet-time"><span class="grow"><b>${tx('Quiet hours')}</b><small>${tx('No sound, except goals')}</small></span><span class="val">${st.prefs.quiet ? `${hh(st.prefs.qFrom)}–${hh(st.prefs.qTo)}` : tx('Off')}</span>${icon('i-right', 'chev')}</button>
+      <button class="row pick" data-act="notif-test"><span class="grow"><b>${tx('Send a test notification')}</b></span></button>`;
   }
   return `<h3 class="month">${tx('Notifications')}</h3><section class="card list">${body}</section>`;
 }
@@ -1568,12 +1605,10 @@ document.addEventListener('click', e => {
   if (act === 'quiet-time') {
     const st = notifState(); if (!st) return;
     const hours = Array.from({ length: 24 }, (_, i) => i);
-    openSheet(tx('Quiet hours start'), hours.map(h => [String(h), hh(h), Number(st.prefs.qFrom ?? 0) === h]), a => {
-      setTimeout(() => openSheet(tx('Quiet hours end'), hours.map(h => [String(h), hh(h), Number(st.prefs.qTo ?? 6) === h]), b => {
-        const prefs = { ...st.prefs, qFrom: Number(a), qTo: Number(b) };
-        try { localStorage.setItem(NOTIF_KEY, JSON.stringify({ ...st, prefs })); } catch { /* abaikan */ }
-        renderSettings(); notifOn(prefs).catch(() => snack(tx('Could not save, try again')));
-      }), 220);
+    const save = prefs => { try { localStorage.setItem(NOTIF_KEY, JSON.stringify({ ...st, prefs })); } catch { /* abaikan */ } renderSettings(); notifOn(prefs).catch(() => snack(tx('Could not save, try again'))); };
+    openSheet(tx('Quiet hours'), [['off', tx('Off'), !st.prefs.quiet], ['set', st.prefs.quiet ? `${hh(st.prefs.qFrom)}–${hh(st.prefs.qTo)}` : tx('Set the hours'), !!st.prefs.quiet]], v => {
+      if (v === 'off') return save({ ...st.prefs, quiet: false });
+      setTimeout(() => pickQuiet(st, hours, save), 220);
     });
     return;
   }
@@ -1615,6 +1650,14 @@ document.addEventListener('click', e => {
       renderSettings();
     }
   }
+  if (act === 'pref-sheet') {
+    const k = t.dataset.k;
+    if (k === 'theme') openSheet(tx('Theme'), THEME_OPTS().map(([v, l]) => [v, l, getTheme() === v]), v => { applyTheme(v); renderSettings(); });
+    if (k === 'tz') openSheet(tx('Time zone'), TZ_OPTS().map(([v, l]) => [v, l, TZ_PREF === v]), v => { if (v === TZ_PREF) return; try { localStorage.setItem('md_tz', v); } catch { /* abaikan */ } location.reload(); });
+    if (k === 'lang') openSheet(tx('Language'), LANG_OPTS().map(([v, l]) => [v, l, LANG_PREF === v]), v => { if (v !== LANG_PREF) { setLang(v); location.reload(); } });
+    return;
+  }
+  if (act === 'notif-kinds') { openKinds(); return; }
   if (act === 'set-lang') { if (t.dataset.lang !== LANG_PREF) { setLang(t.dataset.lang); location.reload(); } return; }
   if (act === 'set-theme') { applyTheme(t.dataset.theme); renderSettings(); }
   if (act === 'theme') {

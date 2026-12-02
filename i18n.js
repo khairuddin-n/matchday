@@ -136,6 +136,9 @@ const ID = {
   'Also following': 'Klub lain yang diikuti', 'Stop following {0}': 'Berhenti mengikuti {0}', 'Follow another club': 'Ikuti klub lain',
   'Get its notifications and see its fixtures': 'Dapat notifikasinya dan lihat jadwalnya', 'You will get its notifications and see its fixtures. Your main club stays the same.': 'Kamu akan dapat notifikasi dan melihat jadwalnya. Klub utamamu tetap sama.',
   'Follow {0}': 'Ikuti {0}', 'Also following {0}': 'Sekarang juga mengikuti {0}', 'Save fixtures to calendar (.ics)': 'Simpan jadwal ke kalender (.ics)',
+  'Auto (follow phone)': 'Otomatis (ikut HP)', 'On for {0}': 'Aktif untuk {0}', 'What to notify': 'Yang dinotifikasi', '{0} of {1} on': '{0} dari {1} aktif',
+  'No sound, except goals': 'Tanpa bunyi, kecuali gol', 'Off': 'Mati', 'Set the hours': 'Atur jamnya',
+  'Finish': 'Selesai',
   'Permission denied': 'Izin ditolak'
 };
 
