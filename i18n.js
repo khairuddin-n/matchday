@@ -139,6 +139,7 @@ const ID = {
   'Auto (follow phone)': 'Otomatis (ikut HP)', 'On for {0}': 'Aktif untuk {0}', 'What to notify': 'Yang dinotifikasi', '{0} of {1} on': '{0} dari {1} aktif',
   'No sound, except goals': 'Tanpa bunyi, kecuali gol', 'Off': 'Mati', 'Set the hours': 'Atur jamnya',
   'Finish': 'Selesai',
+  'Show club': 'Tampilkan klub', 'Add': 'Tambah',
   'Permission denied': 'Izin ditolak'
 };
 
