@@ -117,6 +117,11 @@ const ID = {
   'The club list for this league is not available right now. Try another league or search by club name.': 'Daftar klub liga ini belum tersedia. Coba liga lain atau cari nama klub.',
   'Add to Google Calendar': 'Tambah ke Google Calendar', '{0} apps': '{0} main', '{0} assists': '{0} assist', 'Assist': 'Assist',
   'Position {0} of {1}': 'Peringkat {0} dari {1}', 'Theme': 'Tema', 'Auto': 'Otomatis',
+  'Send feedback': 'Kirim masukan', 'Ideas, bugs, or anything else': 'Ide, masalah, atau hal lain', 'Idea': 'Ide', 'Problem': 'Masalah', 'Other': 'Lainnya', 'Type': 'Jenis',
+  'Your message': 'Pesanmu', 'What should we add, fix, or change?': 'Apa yang perlu ditambah, diperbaiki, atau diubah?', 'Contact (optional)': 'Kontak (opsional)',
+  'Email or @handle, for a reply': 'Email atau @akun untuk dibalas', 'The app version and your club are sent along to help.': 'Versi aplikasi dan klubmu ikut terkirim untuk membantu.',
+  'Send': 'Kirim', 'Sending…': 'Mengirim…', 'Write a few words first.': 'Tulis pesannya dulu.', 'Too many messages from this network. Try again in an hour.': 'Terlalu banyak pesan dari jaringan ini. Coba lagi satu jam lagi.',
+  'Feedback could not be sent. Try again.': 'Masukan gagal terkirim. Coba lagi.', 'Thanks, your feedback was sent': 'Terima kasih, masukanmu terkirim',
   'Permission denied': 'Izin ditolak'
 };
 

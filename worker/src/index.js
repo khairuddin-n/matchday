@@ -35,6 +35,23 @@ export default {
         return json({ ok: true });
       }
 
+      // masukan pengguna: disimpan di tabel feedback (baca lewat dasbor Cloudflare → D1)
+      if (url.pathname === '/feedback' && req.method === 'POST') {
+        const b = await req.json();
+        const kind = ['idea', 'bug', 'other'].includes(b.kind) ? b.kind : 'other';
+        const text = String(b.text || '').trim().slice(0, 2000);
+        if (text.length < 3) return json({ error: 'empty' }, 400);
+        const ip = req.headers.get('CF-Connecting-IP') || '';
+        const who = ip ? [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('md-fb:' + ip)))].slice(0, 8).map(x => x.toString(16).padStart(2, '0')).join('') : '';
+        // batas sederhana: 5 masukan per jam per jaringan
+        const recent = await env.DB.prepare('SELECT COUNT(*) AS n FROM feedback WHERE who = ?1 AND created > ?2').bind(who, Date.now() - 3600000).first();
+        if (recent && recent.n >= 5) return json({ error: 'too many' }, 429);
+        const meta = JSON.stringify({ v: String(b.v || '').slice(0, 12), club: String(b.club || '').slice(0, 60), lang: String(b.lang || '').slice(0, 5), ua: (req.headers.get('User-Agent') || '').slice(0, 160) });
+        await env.DB.prepare('INSERT INTO feedback (kind, text, contact, meta, who, created) VALUES (?1, ?2, ?3, ?4, ?5, ?6)')
+          .bind(kind, text, String(b.contact || '').trim().slice(0, 120), meta, who, Date.now()).run();
+        return json({ ok: true });
+      }
+
       if (url.pathname === '/unsubscribe' && req.method === 'POST') {
         const b = await req.json();
         await env.DB.prepare('DELETE FROM subs WHERE endpoint = ?1').bind(String(b.endpoint || '')).run();
@@ -88,7 +105,7 @@ export default {
         }
         return json(out);
       }
-      return json({ ok: true, service: 'matchday-push', version: '1.2.0' });
+      return json({ ok: true, service: 'matchday-push', version: '1.3.0' });
     } catch (e) {
       return json({ error: String(e && e.message || e) }, 500);
     }

@@ -2,7 +2,7 @@ import * as E from './espn.js';
 import { drawCard, shareBlob } from './share.js';
 import { tx, LANG, LANG_PREF, LOCALE, setLang } from './i18n.js';
 
-const VERSION = '2.8.3';
+const VERSION = '2.9.0';
 const BARCA_ICS = 'https://khairuddin-n.github.io/matchday/barca.ics';
 // Donasi (rilis 3). Kosong = placeholder "Coming soon". Isi dengan link halaman Saweria/Trakteer.
 const DONATE = { url: '', via: 'Saweria' };
@@ -493,6 +493,50 @@ function openSheet(title, items, onPick) {
   document.addEventListener('keydown', key);
   document.body.appendChild(el);
   requestAnimationFrame(() => { el.classList.add('in'); const f = el.querySelector('.on') || el.querySelector('[data-pick]'); f && f.focus(); });
+}
+// ---------- masukan pengguna ----------
+function openFeedback() {
+  const el = document.createElement('div');
+  el.className = 'sheet-bg';
+  const kinds = [['idea', tx('Idea')], ['bug', tx('Problem')], ['other', tx('Other')]];
+  el.innerHTML = `<form class="sheet fb" role="dialog" aria-modal="true" aria-labelledby="fb-h"><div class="sheet-grip"></div>
+    <h3 id="fb-h">${tx('Send feedback')}</h3>
+    <div class="seg mini fb-kind" role="radiogroup" aria-label="${tx('Type')}">${kinds.map(([k, l], i) => `<button type="button" role="radio" aria-checked="${i === 0}" class="${i === 0 ? 'on' : ''}" data-kind="${k}">${l}</button>`).join('')}</div>
+    <label class="fb-l" for="fb-t">${tx('Your message')}</label>
+    <textarea id="fb-t" rows="5" maxlength="2000" placeholder="${tx('What should we add, fix, or change?')}"></textarea>
+    <label class="fb-l" for="fb-c">${tx('Contact (optional)')}</label>
+    <input id="fb-c" type="text" maxlength="120" autocomplete="off" placeholder="${tx('Email or @handle, for a reply')}">
+    <p class="fb-note">${tx('The app version and your club are sent along to help.')}</p>
+    <p class="fb-err" role="alert" hidden></p>
+    <button class="btn big" type="submit">${tx('Send')}</button></form>`;
+  let kind = 'idea';
+  const prev = document.activeElement;
+  const close = () => { el.classList.remove('in'); document.removeEventListener('keydown', key); setTimeout(() => el.remove(), 180); prev && prev.focus && prev.focus(); };
+  const key = ev => { if (ev.key === 'Escape') close(); };
+  el.addEventListener('click', ev => {
+    const k = ev.target.closest('[data-kind]');
+    if (k) { kind = k.dataset.kind; el.querySelectorAll('[data-kind]').forEach(b => { const on = b === k; b.classList.toggle('on', on); b.setAttribute('aria-checked', on); }); return; }
+    if (ev.target === el) close();
+  });
+  el.querySelector('form').addEventListener('submit', async ev => {
+    ev.preventDefault();
+    const text = el.querySelector('#fb-t').value.trim(), err = el.querySelector('.fb-err'), btn = el.querySelector('[type=submit]');
+    if (text.length < 3) { err.hidden = false; err.textContent = tx('Write a few words first.'); el.querySelector('#fb-t').focus(); return; }
+    btn.disabled = true; btn.textContent = tx('Sending…'); err.hidden = true;
+    try {
+      const r = await fetch(PUSH_API + '/feedback', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ kind, text, contact: el.querySelector('#fb-c').value, v: VERSION, club: club ? (club.full || club.name) : '', lang: LANG }) });
+      if (r.status === 429) throw new Error(tx('Too many messages from this network. Try again in an hour.'));
+      if (!r.ok) throw new Error(tx('Feedback could not be sent. Try again.'));
+      close(); snack(tx('Thanks, your feedback was sent'));
+    } catch (e) {
+      btn.disabled = false; btn.textContent = tx('Send'); err.hidden = false;
+      err.textContent = navigator.onLine === false ? tx("You're offline. Connect to the internet and try again.") : (/fetch|network/i.test(e.message) ? tx('Feedback could not be sent. Try again.') : e.message);
+    }
+  });
+  document.addEventListener('keydown', key);
+  document.body.appendChild(el);
+  requestAnimationFrame(() => { el.classList.add('in'); el.querySelector('#fb-t').focus(); });
 }
 function openCompSheet(cur) {
   const list = standComps();
@@ -1295,7 +1339,7 @@ function renderSettings() {
     <h3 class="month">${tx('Calendar')}</h3>
     <section class="card list">${ics ? `<button class="row pick" data-act="copy-ics">${icon('i-copy')}<span class="grow"><b>${tx('Copy calendar link')}</b><small>${tx('Auto-updating subscription')}</small></span></button>` : ''}
       <button class="row pick" data-act="dl-ics">${icon('i-plus-cal')}<span class="grow"><b>${tx('Save fixtures as .ics')}</b><small>${tx('One-time import into any calendar app')}</small></span></button></section>
-    <section class="card list support-r">${donateRow()}</section>
+    <section class="card list support-r">${PUSH_API ? `<button class="row pick" data-act="feedback">${icon('i-chat')}<span class="grow"><b>${tx('Send feedback')}</b><small>${tx('Ideas, bugs, or anything else')}</small></span>${icon('i-right', 'chev')}</button>` : ''}${donateRow()}</section>
     <p class="note">v${VERSION}. ${tx('Data from ESPN, unofficial.')}</p>`);
 }
 
@@ -1390,6 +1434,7 @@ document.addEventListener('click', e => {
     useClub({ id: c.id, league: c.league, name: c.name, full: c.full || c.name, abbr: c.abbr, logo: c.logo, color: c.color, alt: c.alt });
     snack(tx('Following {0}', c.full || c.name)); location.hash = '#/'; render(); return;
   }
+  if (act === 'feedback') { openFeedback(); return; }
   if (act === 'sq-sheet') {
     const k = t.dataset.k;
     openSheet(k === 'sort' ? tx('Sort by') : tx('Competition'), SQ.opts[k].map(([v, l]) => [v, l, sqState[k] === v]), v => { sqState[k] = v; saveSq(); drawSquad(); const b = document.querySelector(`[data-k="${k}"]`); b && b.focus(); });

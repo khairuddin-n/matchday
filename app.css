@@ -656,3 +656,15 @@ button.selbox { text-align: left; }
 .selbox b { flex: 1; min-width: 0; font-size: 0.9375rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: 22px; }
 .sheet .row.pick.on b { font-weight: 800; }
 .pitch .pl { width: 80px; } .pitch .pl b { max-width: 80px; }
+
+/* v2.9: masukan */
+.fb { display: flex; flex-direction: column; gap: 8px; }
+.fb .fb-kind { align-self: flex-start; margin-bottom: 6px; }
+.fb-l { font-size: 0.8125rem; font-weight: 700; color: var(--muted); margin-top: 4px; }
+.fb textarea, .fb input { width: 100%; font: inherit; font-size: 1rem; color: var(--text); background: var(--bg); border: 2px solid var(--line); border-radius: 8px; padding: 10px 12px; }
+.fb textarea { resize: vertical; min-height: 120px; line-height: 1.45; }
+.fb input { min-height: 48px; }
+.fb textarea:focus, .fb input:focus { outline: none; border-color: var(--text); }
+.fb-note { margin: 2px 0 6px; font-size: 0.8125rem; color: var(--muted); }
+.fb-err { margin: 0; font-size: 0.875rem; font-weight: 600; color: var(--loss); }
+.fb .btn[disabled] { opacity: .6; }
