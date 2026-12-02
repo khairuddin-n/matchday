@@ -25,7 +25,8 @@ jobs:
       - name: Deploy ke Cloudflare
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          # Account ID bukan rahasia; secret dengan nama sama (kalau ada) tetap didahulukan
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || '17049455995f68b68b705e8eec977ce2' }}
         run: node worker/deploy.mjs
       - name: Simpan alamat worker untuk aplikasi
         run: |

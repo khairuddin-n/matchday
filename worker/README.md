@@ -19,8 +19,9 @@ Yang perlu dilakukan sekali saja:
 
    Account Resources: akunmu. Salin tokennya (hanya tampil sekali).
 3. **Account ID**: dashboard Cloudflare → Workers & Pages, di panel kanan ("Account ID").
-4. **Secret GitHub**: repo ini → Settings → Secrets and variables → Actions → New repository secret:
-   `CLOUDFLARE_API_TOKEN` dan `CLOUDFLARE_ACCOUNT_ID`.
+4. **Secret GitHub**: repo ini → Settings → Secrets and variables → Actions → New repository secret
+   (Account ID akun ini sudah tertulis di workflow, jadi cukup token):
+   `CLOUDFLARE_API_TOKEN` (dan `CLOUDFLARE_ACCOUNT_ID` kalau memakai akun lain).
 5. Actions → **Deploy notifikasi (Cloudflare Worker)** → Run workflow.
 
 Workflow (`worker/deploy.mjs`) lalu membuat database, kunci VAPID (sekali saja), meng-upload worker,
