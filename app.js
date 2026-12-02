@@ -1,7 +1,7 @@
 import * as E from './espn.js';
 import { drawCard, shareBlob } from './share.js';
 
-const VERSION = '2.1.1';
+const VERSION = '2.1.2';
 const BARCA_ICS = 'https://khairuddin-n.github.io/matchday/barca.ics';
 // Alamat Cloudflare Worker, ditulis otomatis ke push.json oleh workflow deploy.
 // Kosong = notifikasi & kalender live untuk klub lain nonaktif.
@@ -751,7 +751,7 @@ async function renderPicker(league, seq) {
   if (!lg) {
     const rec = recentClubs().filter(c => !club || c.id !== club.id);
     view(`${first ? `<div class="intro"><h2>Pick your club</h2><p>Fixtures, live scores, line-ups, stats and standings for the team you support.</p></div>` : ''}
-      ${rec.length ? `<h3 class="month">Recent</h3><section class="card list">${rec.map(c => `<a class="row pick" href="#/" data-act="pick" data-id="${esc(c.id)}">${crest(c, 30)}<span class="grow"><b>${esc(c.full || c.name)}</b><small>${esc(E.compName(c.league))}</small></span>${icon('i-right', 'chev')}</a>`).join('')}</section>` : ''}
+      ${rec.length ? `<h3 class="month">Recent</h3><div class="recent">${rec.map(c => `<button class="rc" data-act="pick" data-id="${esc(c.id)}" title="${esc(c.full || c.name)}">${crest(c, 36)}<span>${esc(c.abbr || c.name)}</span></button>`).join('')}</div>` : ''}
       <h3 class="month">Leagues</h3>
       <section class="card list">${E.LEAGUES.map(l => `<button class="row pick" data-pick-league="${l.id}"><span class="grow"><b>${esc(l.name)}</b><small>${esc(l.country)}</small></span>${icon('i-right', 'chev')}</button>`).join('')}</section>`);
     PICK = rec;
@@ -918,11 +918,18 @@ render().then(() => {
 });
 
 if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('./sw.js').then(reg => {
+  // versi baru aktif (SW memakai skipWaiting + clients.claim): muat ulang sekali supaya langsung terpakai
+  const hadController = !!navigator.serviceWorker.controller;
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController || reloaded) return;
+    reloaded = true; location.reload();
+  });
+  navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then(reg => {
     reg.addEventListener('updatefound', () => {
       const w = reg.installing;
       w && w.addEventListener('statechange', () => {
-        if (w.state === 'installed' && navigator.serviceWorker.controller) snack('New version ready, reopen the app');
+        if (w.state === 'installed' && navigator.serviceWorker.controller) snack('Updating…');
       });
     });
   }).catch(() => {});

@@ -1,6 +1,6 @@
 // Halaman: network-first (supaya HP tidak tertahan di versi lama). Aset: cache-first per versi.
 // Data ESPN tidak lewat cache SW (app.js menyimpan data terakhir sendiri). Logo klub di-cache.
-const VERSION = '2.1.1';
+const VERSION = '2.1.2';
 const CACHE = 'md-' + VERSION;
 const IMG = 'md-img';
 const SHELL = ['./', 'index.html', 'app.css?v=' + VERSION, 'app.js?v=' + VERSION, 'espn.js', 'share.js', 'manifest.webmanifest', 'icons/logo.svg', 'icons/icon-192.png'];
@@ -22,7 +22,8 @@ self.addEventListener('fetch', e => {
   }
   if (url.origin !== location.origin) return;
   if (req.mode === 'navigate') {
-    e.respondWith(fetch(req).then(r => { const cp = r.clone(); caches.open(CACHE).then(c => c.put('./', cp)); return r; })
+    // no-cache: selalu cek ke server (GitHub Pages menyimpan halaman sampai 10 menit di cache browser)
+    e.respondWith(fetch(req.url, { cache: 'no-cache', credentials: 'same-origin' }).then(r => { const cp = r.clone(); caches.open(CACHE).then(c => c.put('./', cp)); return r; })
       .catch(() => caches.match('./')));
     return;
   }
