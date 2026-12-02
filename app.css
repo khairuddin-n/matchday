@@ -405,7 +405,7 @@ button.row { width: 100%; text-align: left; }
 .bk svg { position: absolute; left: 0; top: 0; overflow: visible; }
 .bk path { fill: none; stroke: var(--line); stroke-width: 2; stroke-linejoin: round; }
 .bk path.hot { stroke: var(--brand); }
-.bh { position: absolute; top: 0; width: 156px; font-size: 0.75rem; font-weight: 750; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bh { position: absolute; top: 0; width: 156px; font-size: 0.75rem; font-weight: 750; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bt { position: absolute; width: 156px; height: 66px; display: flex; flex-direction: column; justify-content: center; gap: 1px; padding: 6px 10px; background: var(--surface); border-radius: 12px; box-shadow: var(--shadow); color: inherit; }
 .bt.me { outline: 2px solid var(--brand); }
 .bt.live { outline: 2px solid var(--loss); }

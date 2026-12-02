@@ -2,7 +2,7 @@ import * as E from './espn.js';
 import { drawCard, shareBlob } from './share.js';
 import { tx, LANG, LANG_PREF, LOCALE, setLang } from './i18n.js';
 
-const VERSION = '2.9.1';
+const VERSION = '2.9.2';
 const BARCA_ICS = 'https://khairuddin-n.github.io/matchday/barca.ics';
 // Donasi (rilis 3). Kosong = placeholder "Coming soon". Isi dengan link halaman Saweria/Trakteer.
 const DONATE = { url: '', via: 'Saweria' };
@@ -279,6 +279,8 @@ function heroHTML(m) {
 
 // kompetisi resmi yang sudah dimainkan klub musim ini (tanpa uji coba)
 const SHORT = l => E.compShort(l);
+// pembanding label dari ESPN: abaikan huruf besar/kecil & spasi ganda (mis. "Promotion playoffs" = "Promotion Playoffs")
+const lkey = x => String(x || '').toLowerCase().replace(/\s+/g, ' ').trim();
 const playedComps = () => Object.keys(E.COMPS).filter(l => l !== 'club.friendly' && (M || []).some(m => m.league === l && m.state === 'post'));
 const compsLabel = ls => (ls.length ? ls.map(SHORT).join(' + ') : E.compName(dom()));
 // semua kompetisi resmi yang diikuti klub musim ini (liga domestik selalu pertama)
@@ -597,7 +599,7 @@ function tableHTML(groups, league = dom()) {
     ${groups.length > 1 ? `<h3 class="tbl-name">${esc(g.name)}</h3>` : ''}
     <div class="tr th"><span class="c-r">#</span><span class="c-t">${tx('Team')}</span><span class="c-n">P</span><span class="c-n hide-s">${tx('W-D-L')}</span><span class="c-n">${tx('GD')}</span><span class="c-p">${tx('Pts')}</span></div>
     ${g.rows.map(r => {
-      if (r.zone && !zones.find(z => z.label === r.zone.label)) zones.push(r.zone);
+      if (r.zone && !zones.find(z => lkey(z.label) === lkey(r.zone.label))) zones.push(r.zone);
       return `<a class="tr${r.id === E.TEAM ? ' me' : ''}" href="${r.id === E.TEAM ? '#/' : `#/tim/${league}/${r.id}`}" ${r.zone ? `style="--zone:${esc(r.zone.color)}"` : ''}>
         <span class="c-r num${r.zone ? ' z' : ''}">${r.rank}</span>
         <span class="c-t">${crest(r, 20)}<b>${esc(r.name)}</b></span>
@@ -630,9 +632,10 @@ function koHTML(league, ko) {
   if (!ko || !ko.rounds.length) return koListHTML(league, ko);
   const mine = t => t.a.id === E.TEAM || t.b.id === E.TEAM;
   // kolom = tahap (East/West MLS digabung per tahap), urut waktu
-  const stageOf = r => r.label.replace(/^(East|West) · /, '');
+  const stageOf = r => lkey(r.label.replace(/^(East|West) · /, ''));
   const stages = [];
-  ko.rounds.slice().sort((a, b) => a.start - b.start).forEach(r => { if (!stages.includes(stageOf(r))) stages.push(stageOf(r)); });
+  const stageName = {};
+  ko.rounds.slice().sort((a, b) => a.start - b.start).forEach(r => { if (!stages.includes(stageOf(r))) { stages.push(stageOf(r)); stageName[stageOf(r)] = r.label.replace(/^(East|West) · /, ''); } });
   const cols = stages.map(st => ko.rounds.filter(r => stageOf(r) === st).flatMap(r => r.ties));
   let first = cols.findIndex(c => c.length <= 16);
   if (first < 0) first = cols.length - 1;
@@ -693,7 +696,7 @@ function koHTML(league, ko) {
     };
     return `<a class="bt${mine(t) ? ' me' : ''}${t.live ? ' live' : ''}" href="#/laga/${league}/${target.id}" style="left:${X(p.c)}px;top:${Y(p.y)}px">${row('a', 0)}${row('b', 1)}${foot ? `<small>${foot}</small>` : ''}</a>`;
   };
-  const heads = stages.slice(first).map((st, c) => `<span class="bh" style="left:${X(c)}px" title="${esc(st)}">${esc(st.replace(/Conference/g, tx('Conf.')))}</span>`).join('');
+  const heads = stages.slice(first).map((st, c) => `<span class="bh" style="left:${X(c)}px" title="${esc(stageName[st])}">${esc(stageName[st].replace(/Conference/g, tx('Conf.')))}</span>`).join('');
   const tree = `<div class="bracket"><div class="bk" style="width:${W}px;height:${H}px">${heads}<svg width="${W}" height="${H}" aria-hidden="true">${lines}</svg>${bcols.flat().map(box).join('')}</div></div>`;
   return tree + (early.length ? `<h3 class="month">${tx('Earlier rounds')}</h3>${koListHTML(league, { rounds: early })}` : '');
 }
@@ -725,7 +728,7 @@ function koListHTML(league, ko) {
     return `<a class="tie${mine(t) ? ' me' : ''}" href="#/laga/${league}/${target.id}">${heads}${teamRow(t, 'a', 0)}${teamRow(t, 'b', 1)}${note ? `<small class="kn">${note}</small>` : ''}</a>`;
   };
   // babak terbaru di atas; babak yang berisi klub sendiri didahulukan di antara babak yang setingkat
-  const stage = r => r.label.replace(/^(East|West) · /, '');
+  const stage = r => lkey(r.label.replace(/^(East|West) · /, ''));
   const hasMe = r => r.ties.some(mine);
   const order = [];
   ko.rounds.forEach(r => { if (!order.includes(stage(r))) order.push(stage(r)); });

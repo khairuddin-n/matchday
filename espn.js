@@ -470,7 +470,7 @@ export async function knockout(league, fresh) {
   };
   const byRound = new Map();
   [...games.values()].sort((a, b) => a.date - b.date).forEach(g => {
-    const key = g.slug && !koRounds.length ? g.slug : labelOf(g);
+    const key = (g.slug && !koRounds.length ? g.slug : labelOf(g)).toLowerCase().replace(/\s+/g, ' ').trim();
     if (!byRound.has(key)) byRound.set(key, { label: labelOf(g), start: g.date, games: [] });
     byRound.get(key).games.push(g);
   });
