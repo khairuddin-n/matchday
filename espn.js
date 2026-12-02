@@ -22,7 +22,7 @@ export const LEAGUES = [
   { id: 'ned.1', name: 'Eredivisie', country: 'Netherlands', cups: ['ned.cup'], cont: UEFA },
   { id: 'por.1', name: 'Liga Portugal', country: 'Portugal', cups: ['por.taca.portugal'], cont: UEFA },
   { id: 'sco.1', name: 'Premiership', country: 'Scotland', cups: ['sco.tennents', 'sco.cis'], cont: UEFA },
-  { id: 'tur.1', name: 'Süper Lig', country: 'Türkiye', cups: ['tur.cup'], cont: UEFA },
+  { id: 'tur.1', name: 'Süper Lig', country: 'Türkiye', cups: [], cont: UEFA },
   { id: 'eng.2', name: 'Championship', country: 'England', cups: ['eng.fa', 'eng.league_cup'], cont: [] },
   { id: 'idn.1', name: 'Super League', country: 'Indonesia', cups: [], cont: ['afc.champions', 'afc.cup'] },
   { id: 'ksa.1', name: 'Saudi Pro League', country: 'Saudi Arabia', cups: ['ksa.kings.cup'], cont: ['afc.champions'] },
@@ -37,7 +37,7 @@ const NAMES = {
   'ger.dfb_pokal': ['DFB-Pokal', 'Pokal'], 'ger.super_cup': ['Supercup', 'Supercup'],
   'fra.coupe_de_france': ['Coupe de France', 'Coupe'], 'fra.super_cup': ['Trophée des Champions', 'TdC'],
   'ned.cup': ['KNVB Cup', 'KNVB'], 'por.taca.portugal': ['Taça de Portugal', 'Taça'],
-  'sco.tennents': ['Scottish Cup', 'Cup'], 'sco.cis': ['League Cup', 'League Cup'], 'tur.cup': ['Turkish Cup', 'Cup'],
+  'sco.tennents': ['Scottish Cup', 'Cup'], 'sco.cis': ['League Cup', 'League Cup'],
   'ksa.kings.cup': ["King's Cup", "King's Cup"], 'usa.open': ['US Open Cup', 'Open Cup'], 'bra.copa_do_brazil': ['Copa do Brasil', 'Copa'],
   'uefa.champions': ['Champions League', 'UCL'], 'uefa.europa': ['Europa League', 'UEL'], 'uefa.europa.conf': ['Conference League', 'UECL'],
   'afc.champions': ['AFC Champions League', 'ACL'], 'afc.cup': ['AFC Champions League Two', 'ACL2'],
@@ -57,10 +57,16 @@ export let TEAM = DEFAULT_CLUB.id;
 export let CLUB = DEFAULT_CLUB;
 export let COMPS = {};
 export let TEAM_INFO = null;   // warna & logo dari data jadwal (dipakai kalau pilihan klub belum punya warna)
+// semua kompetisi yang mungkin diikuti klub dari liga domestik ini
+export const compsFor = league => {
+  const lg = LEAGUES.find(l => l.id === league);
+  return lg ? [league, ...lg.cups, ...lg.cont, 'club.friendly'] : [league];
+};
+export const isDomestic = l => LEAGUES.some(x => x.id === l);
+export const cupsOf = league => ((LEAGUES.find(l => l.id === league) || {}).cups || []);
 export function setClub(c) {
   CLUB = c; TEAM = String(c.id); TEAM_INFO = null;
-  const lg = LEAGUES.find(l => l.id === c.league) || { cups: [], cont: [] };
-  COMPS = Object.fromEntries([c.league, ...lg.cups, ...lg.cont, 'club.friendly'].map(l => [l, compName(l) || l]));
+  COMPS = Object.fromEntries(compsFor(c.league).map(l => [l, compName(l) || l]));
 }
 setClub(DEFAULT_CLUB);
 
@@ -120,16 +126,16 @@ function side(c) {
   };
 }
 
-export function normEvent(e, league) {
+export function normEvent(e, league, tid = TEAM) {
   const c = (e.competitions && e.competitions[0]) || e;
   const st = (c.status || e.status || {}).type || {};
   const cs = c.competitors || [];
   const home = side(cs.find(x => x.homeAway === 'home') || cs[0] || {});
   const away = side(cs.find(x => x.homeAway === 'away') || cs[1] || {});
-  const us = home.id === TEAM ? 'home' : 'away';
+  const us = home.id === tid ? 'home' : away.id === tid ? 'away' : '';
   const state = st.state || 'pre';
   let result = null;
-  if (state === 'post' && home.score != null && away.score != null) {
+  if (us && state === 'post' && home.score != null && away.score != null) {
     const a = us === 'home' ? home : away, b = us === 'home' ? away : home;
     if (a.score !== b.score) result = a.score > b.score ? 'W' : 'L';
     else if (a.pens != null && b.pens != null && a.pens !== b.pens) result = a.pens > b.pens ? 'W' : 'L';
@@ -522,4 +528,73 @@ export async function knockout(league, fresh) {
     };
   });
   return { rounds, startsAt: null, startsLabel: '' };
+}
+
+// ---------- jelajah: klub & liga lain ----------
+/** Liga domestik sebuah klub (dari data ESPN), untuk klub yang dibuka dari kompetisi antarklub. */
+export async function homeLeague(league, id) {
+  if (isDomestic(league)) return league;
+  try {
+    const d = await get(`${BASE}/${league}/teams/${id}`, 7 * 24 * 3600 * 1000);
+    const dl = (d.team && d.team.defaultLeague) || {};
+    const slug = String(dl.slug || dl.midsizeName || '').toLowerCase();
+    if (isDomestic(slug)) return slug;
+  } catch { /* abaikan */ }
+  return league;
+}
+
+/** Jadwal & hasil klub mana pun. team: { id, league } */
+export async function matchesOf(team, fresh) {
+  const age = fresh ? 0 : 5 * 60 * 1000;
+  const tid = String(team.id);
+  const comps = compsFor(team.league);
+  let info = null;
+  const jobs = comps.flatMap(l => ['?fixture=true', ''].map(q => get(`${BASE}/${l}/teams/${tid}/schedule${q}`, age).then(d => {
+    if (d && d.team && !info) info = { name: d.team.shortDisplayName || d.team.displayName || '', full: d.team.displayName || '', abbr: d.team.abbreviation || '', logo: logoOf(d.team), color: hex(d.team.color), alt: hex(d.team.alternateColor) };
+    return [l, d];
+  }).catch(() => [l, null])));
+  const all = new Map();
+  let ok = 0;
+  (await Promise.all(jobs)).forEach(([l, d]) => {
+    if (!d) return;
+    ok++;
+    (d.events || []).forEach(e => { const m = normEvent(e, l, tid); if (!isNaN(m.date)) all.set(m.id, m); });
+  });
+  if (!ok) throw new Error('Could not load data');
+  return { info, list: [...all.values()].sort((a, b) => a.date - b.date) };
+}
+
+/** Skuad sederhana klub mana pun. */
+export async function rosterOf(league, id, fresh) {
+  const d = await get(`${BASE}/${league}/teams/${id}/roster`, fresh ? 0 : 6 * 3600 * 1000);
+  return (d.athletes || []).map(a => {
+    const cats = {};
+    (((a.statistics || {}).splits || {}).categories || []).forEach(c => (c.stats || []).forEach(x => { cats[x.name] = x.displayValue; }));
+    return {
+      id: String(a.id), name: a.displayName || '', num: a.jersey || '', age: a.age || '',
+      pos: (a.position && a.position.abbreviation) || '', nat: (a.flag && a.flag.alt) || '',
+      apps: Number(cats.appearances) || 0, goals: Number(cats.totalGoals) || 0, assists: Number(cats.goalAssists) || 0,
+      injured: (a.injuries || []).length > 0
+    };
+  });
+}
+
+/** Tanggal-tanggal laga sebuah kompetisi (YYYYMMDD waktu ESPN), urut. */
+export async function matchDays(league) {
+  const info = await compInfo(league);
+  const etd = t => new Date(t - 5 * 3600000).toISOString().slice(0, 10).replace(/-/g, '');
+  if (info.dates.length) return [...new Set(info.dates.map(t => etd(t + 12 * 3600000)))].sort();
+  // kalender berlabel (piala/UEFA): ambil tanggal dari data bulanan sekitar sekarang
+  const now = new Date();
+  const months = [-1, 0, 1, 2].map(k => { const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + k, 1)); return `${d.getUTCFullYear()}${String(d.getUTCMonth() + 1).padStart(2, '0')}`; });
+  const snaps = await Promise.all(months.map(m => getMem(`${BASE}/${league}/scoreboard?dates=${m}&limit=500`, 3 * 3600 * 1000).catch(() => null)));
+  const days = new Set();
+  snaps.forEach(d => d && (d.events || []).forEach(e => { const t = Date.parse(e.date); if (!isNaN(t)) days.add(etd(t)); }));
+  return [...days].sort();
+}
+
+/** Semua laga sebuah kompetisi pada satu tanggal (YYYYMMDD). */
+export async function dayMatches(league, ymd, fresh) {
+  const d = await get(`${BASE}/${league}/scoreboard?dates=${ymd}`, fresh ? 0 : 60 * 1000);
+  return (d.events || []).map(e => normEvent(e, league, '')).filter(m => !isNaN(m.date)).sort((a, b) => a.date - b.date);
 }
