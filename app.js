@@ -2,7 +2,7 @@ import * as E from './espn.js';
 import { drawCard, drawLineup, drawTable, shareBlob } from './share.js';
 import { tx, LANG, LANG_PREF, LOCALE, setLang } from './i18n.js';
 
-const VERSION = '2.11.4';
+const VERSION = '2.12.0';
 const BARCA_ICS = 'https://khairuddin-n.github.io/matchday/barca.ics';
 // Donasi (rilis 3). Kosong = placeholder "Coming soon". Isi dengan link halaman Saweria/Trakteer.
 const DONATE = { url: '', via: 'Saweria' };
@@ -276,6 +276,7 @@ function view(html) { $('view').innerHTML = html; }
 const errBox = msg => {
   const off = typeof navigator !== 'undefined' && navigator.onLine === false;
   const text = off ? tx("You're offline. Connect to the internet and try again.")
+    : /fetch|network|abort/i.test(msg || '') && !E.netAt ? tx('Nothing saved yet. Connect to the internet to load fixtures.')
     : /fetch|network|unavailable|could not load|abort|^HTTP \d/i.test(msg || '') || !msg ? tx("Couldn't reach the match data service. Try again in a moment.") : msg;
   return `<div class="empty"><p>${esc(text)}</p><button class="btn" data-act="retry">${tx('Try again')}</button></div>`;
 };
@@ -378,9 +379,10 @@ async function renderHome(seq) {
   const fresh = last && now - last.date < 30 * 3600000;
   const lastCard = last ? `<section class="card" id="last"><a class="card-h" href="#/laga/${last.league}/${last.id}"><h2>${fresh ? tx('Latest result') : tx('Last result')}</h2>${icon('i-right', 'chev')}</a>${resultBlock(last, null)}</section>` : '';
   const nextCard = upNext.length ? `<section class="card"><a class="card-h" href="#/jadwal"><h2>${tx('Next up')}</h2>${icon('i-right', 'chev')}</a>${upNext.slice(0, 2).map(m => matchRow(m)).join('')}</section>` : '';
+  const others = follows().length ? `<section class="card" id="others"><a class="card-h" href="#/jadwal" data-view="all"><h2>${tx('Your other clubs')}</h2>${icon('i-right', 'chev')}</a><div class="sk"></div></section>` : '';
   const cards = live0
-    ? [skel('livem', tx('Live')), skel('table', esc(E.compName(dom()))), nextCard, skel('news', tx('News'))]
-    : [fresh ? lastCard : '', nextCard, fresh ? '' : lastCard, skel('table', esc(E.compName(dom()))), skel('news', tx('News'))];
+    ? [skel('livem', tx('Live')), skel('table', esc(E.compName(dom()))), nextCard, others, skel('news', tx('News'))]
+    : [fresh ? lastCard : '', nextCard, others, fresh ? '' : lastCard, skel('table', esc(E.compName(dom()))), skel('news', tx('News'))];
   view(`
     ${next ? heroHTML(next) : `<div class="hero empty-hero"><p>${tx('No upcoming matches yet.')}</p></div>`}
     ${cards.join('')}
@@ -433,6 +435,21 @@ async function renderHome(seq) {
       <div class="mini">${win.map(r => `<a class="tr${r.id === E.TEAM ? ' me' : ''}" href="${teamHref(tableLeague, r)}"><span class="c-r num">${r.rank}</span><span class="c-t">${crest(r, 20)}<b>${esc(r.name)}</b></span><span class="c-n num">${esc(r.played)}</span><span class="c-n num">${esc(r.gd)}</span><span class="c-p num">${r.pts}</span></a>`).join('')}</div>
       ${cl ? `<a class="sub-line" href="#/klasemen/${cont}"><span class="grow">${esc(E.compName(cont))}</span><span>${tx('Position {0} of {1}', `<b>${cl.rank}</b>`, rowsOf(ucl).length)}, ${pts(cl.pts)}</span>${icon('i-right', 'chev')}</a>` : ''}`;
   }).catch(() => { const el = $('table'); el && el.remove(); });
+
+  // klub lain: satu baris per klub (live > laga berikutnya)
+  if (follows().length) loadFollowMatches().then(list => {
+    const el = $('others'); if (!el || seq !== renderSeq) return;
+    const t0 = Date.now();
+    const rows = follows().map(c => {
+      const ms = list.filter(m => m.fc.id === c.id);
+      const m = ms.find(isLive) || ms.filter(x => x.state === 'pre' && x.date > t0 - 3 * 3600000).sort((a, b) => a.date - b.date)[0];
+      if (!m) return `<div class="row">${crest(c, 30)}<span class="grow"><b>${esc(c.name)}</b><small>${tx('No upcoming matches.')}</small></span></div>`;
+      const o = opp(m), live = isLive(m);
+      return `<a class="row" href="#/laga/${m.league}/${m.id}">${crest(c, 30)}<span class="grow"><b>${esc(c.name)} <span class="vs">${m.us === 'home' ? 'vs' : '@'}</span> ${esc(o.name)}</b><small>${esc(m.comp)}</small></span>
+        ${live ? `<span class="o-live"><span class="live sm"><b></b>LIVE</span><b class="num">${ours(m).score ?? 0}–${o.score ?? 0}</b></span>` : `<span class="o-when"><b class="num">${esc(fTime.format(m.date))}</b><small>${esc(fDay.format(m.date))}</small></span>`}</a>`;
+    }).join('');
+    el.innerHTML = `<a class="card-h" href="#/jadwal" data-view="all"><h2>${tx('Your other clubs')}</h2>${icon('i-right', 'chev')}</a>${rows}`;
+  });
 
   // skor live: perbarui tiap 30 detik
   if (next && (isLive(next) || nearKickoff(next))) {
@@ -1128,7 +1145,7 @@ async function renderPlayer(id, seq) {
         ${p.injured ? `<em class="ph-inj">${tx('Injured')}</em>` : ''}</div>
     </section>
     <section class="card facts">${facts.map(([k, v]) => `<div><small>${k}</small><b>${esc(v)}</b></div>`).join('')}</section>
-    ${p.stats.length ? `<h3 class="month">${esc(p.statsTitle.replace(/ Stats$/, '')) || tx('This season')}</h3>
+    ${p.stats.length ? `<h3 class="month">${(() => { const y = (p.statsTitle.match(/(\d{4})-(\d{2})/) || []); const lg = p.team && p.team.id === E.TEAM ? E.compName(dom()) : ''; return esc(y[1] ? `${lg || tx('This season')} ${y[1]}/${y[2]}` : tx('This season')); })()}</h3>
     <section class="card kpis">${p.stats.map(x => `<div><b class="num">${esc(x.value)}</b><small>${esc(LBL[x.name] || x.label)}</small></div>`).join('')}</section>` : ''}
     ${byComp.length ? `<h3 class="month">${tx('By competition')}</h3><section class="card">
       <div class="sp th"><span class="grow"></span><span class="c">${tx('Apps')}</span><span class="c">${tx('Goals')}</span><span class="c">Ast</span></div>
@@ -1247,7 +1264,9 @@ async function renderExplore() {
   const row = (href, title, sub, logo) => `<a class="row pick" href="${href}">${logo || ''}<span class="grow"><b>${esc(title)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</span>${icon('i-right', 'chev')}</a>`;
   const cups = E.LEAGUES.flatMap(l => l.cups.map(c => [c, tx(l.country)]));
   const mine = standComps();
-  view(`<label class="sfield x">${icon('i-search')}<input id="xq" type="search" placeholder="${tx('Search clubs or competitions')}" aria-label="${tx('Search clubs or competitions')}" autocomplete="off"></label>
+  const myClubs = [E.CLUB, ...follows()];
+  const clubsRow = myClubs.length > 1 ? `<div class="cbar x" aria-label="${tx('Your clubs')}">${myClubs.map(c => `<a class="cb" href="${c.id === E.TEAM ? '#/' : `#/tim/${c.league}/${c.id}`}"><span class="cb-c">${crest(c, 34)}</span><small>${esc(c.name)}</small></a>`).join('')}</div>` : '';
+  view(`${clubsRow}<label class="sfield x">${icon('i-search')}<input id="xq" type="search" placeholder="${tx('Search clubs or competitions')}" aria-label="${tx('Search clubs or competitions')}" autocomplete="off"></label>
     <div id="xres"></div>
     <div id="xlists">
       <h3 class="month">${tx('{0} competitions', esc(short()))}</h3>
@@ -1361,8 +1380,10 @@ async function renderTeam(league, id, sub, seq, opts) {
   const nextM = list.find(m => m.state === 'in') || list.find(m => m.state === 'pre' && m.date > now2 - 3 * 3600000);
   const played = list.filter(m => m.state === 'post').sort((a, b) => b.date - a.date);
   const form = played.slice(0, 5).reverse();
+  const isMain = t.id === E.TEAM, isF = follows().some(c => c.id === t.id);
   const headCard = `<section class="card team-h">${crest(t, 56)}<div class="grow"><b>${esc(t.full || t.name)}</b><a class="sm-link" href="${compHref(dom)}">${esc(E.compName(dom) || '')}</a></div>
-    <button class="btn" data-act="make-club">${tx('Make my club')}</button></section>
+    ${isMain ? `<span class="tag-main">${tx('Your club')}</span>` : `<button class="btn${isF ? ' ghost' : ''}" data-act="toggle-follow" aria-pressed="${isF}">${isF ? `${icon('i-check')}${tx('Following')}` : `${icon('i-plus')}${tx('Follow')}`}</button>`}
+    ${isMain ? '' : `<button class="make-main" data-act="make-club">${tx('Make it my main club')}</button>`}</section>
     ${nextM ? `<a class="card nextm" href="#/laga/${nextM.league}/${nextM.id}">
       <div class="nm-meta"><span>${nextM.state === 'in' ? '<span class="live sm"><b></b>LIVE</span>' : tx('Next match')}</span><span>${esc(nextM.comp)}</span></div>
       <div class="nm-row"><span class="rb-t">${crest(nextM.home, 32)}<b>${esc(nextM.home.name)}</b></span>
@@ -1652,6 +1673,8 @@ function downloadIcs() {
 
 // ---------- event ----------
 document.addEventListener('click', e => {
+  const vw = e.target.closest('a[data-view]');
+  if (vw) setView(vw.dataset.view);
   const rp = e.target.closest('a[data-replace]');
   if (rp) { e.preventDefault(); location.replace(rp.getAttribute('href')); return; }
   const t = e.target.closest('[data-tab],[data-league],[data-ssub],[data-lsub],[data-tsub],[data-dtab],[data-act],[data-sqpos],[data-pick-league]');
@@ -1700,6 +1723,15 @@ document.addEventListener('click', e => {
     renderSettings();
     notifOn(prefs).catch(() => snack(tx('Could not save, try again')));
     return;
+  }
+  if (act === 'toggle-follow') {
+    const c = renderTeam.cur; if (!c) return;
+    const fl = follows(), on = fl.some(x => x.id === String(c.id));
+    if (!on && fl.length >= FOLLOW_MAX) { snack(tx('You follow the maximum of {0} other clubs. Remove one to add another.', FOLLOW_MAX)); return; }
+    const ok = saveFollows(on ? fl.filter(x => x.id !== String(c.id)) : [...fl, { id: String(c.id), league: c.league, name: c.name, full: c.full || c.name, abbr: c.abbr, logo: c.logo }]);
+    if (!ok) { snack(tx("Couldn't save. Your phone storage for this app is full.")); return; }
+    FOLLOW_M = null; if (notifState()) notifOn().catch(() => {});
+    snack(on ? tx('Stopped following {0}', c.full || c.name) : tx('Also following {0}', c.full || c.name)); render(); return;
   }
   if (act === 'make-club') {
     const c = renderTeam.cur; if (!c) return;
@@ -1819,6 +1851,16 @@ window.addEventListener('hashchange', e => {
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && club && !/^(klub|siap)$/.test(route().r)) render({ fresh: true });
 });
+
+// tanda 'masih ada tab di kanan/kiri' pada deretan tab yang bisa digeser
+function segFade(root = document) {
+  root.querySelectorAll('.seg.scroll').forEach(el => {
+    const upd = () => { el.classList.toggle('more-r', el.scrollLeft + el.clientWidth < el.scrollWidth - 2); el.classList.toggle('more-l', el.scrollLeft > 2); };
+    if (!el.dataset.fade) { el.dataset.fade = '1'; el.addEventListener('scroll', upd, { passive: true }); const on = el.querySelector('.on'); if (on && on.offsetLeft + on.offsetWidth > el.clientWidth) el.scrollLeft = on.offsetLeft - 24; }
+    upd();
+  });
+}
+new MutationObserver(() => segFade()).observe(document.getElementById('view'), { childList: true, subtree: true });
 
 // ---------- mulai ----------
 if (club) setTimeout(() => syncNotif(), 1500);

@@ -142,6 +142,8 @@ const ID = {
   'Show club': 'Tampilkan klub', 'Add': 'Tambah',
   'You follow the maximum of {0} other clubs. Remove one to add another.': 'Kamu sudah mengikuti maksimal {0} klub lain. Hapus satu untuk menambah klub baru.',
   "Couldn't save. Your phone storage for this app is full.": 'Gagal menyimpan. Penyimpanan aplikasi di HP-mu penuh.',
+  'Your club': 'Klubmu', 'Following': 'Diikuti', 'Follow': 'Ikuti', 'Make it my main club': 'Jadikan klub utama', 'Stopped following {0}': 'Berhenti mengikuti {0}',
+  'Your other clubs': 'Klub lain yang diikuti', 'Your clubs': 'Klubmu', 'Nothing saved yet. Connect to the internet to load fixtures.': 'Belum ada data tersimpan. Sambungkan internet untuk memuat jadwal.',
   'Permission denied': 'Izin ditolak'
 };
 
