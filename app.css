@@ -711,3 +711,5 @@ a.lp { display: flex; }
 .fxl .fx-comp:first-child { border-top: 0; }
 .fx-t b { font-weight: 550; } .fx-t.fl b, .fx.me .fx-t b { font-weight: 800; }
 .row-note { margin: 0; padding: 12px 0; font-size: 0.8125rem; color: var(--muted); border-top: 1px solid var(--line); }
+.muted-p { margin: 4px 0 10px; color: var(--muted); font-size: 0.875rem; }
+.stats.lv { margin-top: 8px; padding-top: 10px; border-top: 1px solid var(--line); }

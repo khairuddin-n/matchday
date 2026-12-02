@@ -2,7 +2,7 @@ import * as E from './espn.js';
 import { drawCard, drawLineup, drawTable, shareBlob } from './share.js';
 import { tx, LANG, LANG_PREF, LOCALE, setLang } from './i18n.js';
 
-const VERSION = '2.11.3';
+const VERSION = '2.11.4';
 const BARCA_ICS = 'https://khairuddin-n.github.io/matchday/barca.ics';
 // Donasi (rilis 3). Kosong = placeholder "Coming soon". Isi dengan link halaman Saweria/Trakteer.
 const DONATE = { url: '', via: 'Saweria' };
@@ -379,7 +379,7 @@ async function renderHome(seq) {
   const lastCard = last ? `<section class="card" id="last"><a class="card-h" href="#/laga/${last.league}/${last.id}"><h2>${fresh ? tx('Latest result') : tx('Last result')}</h2>${icon('i-right', 'chev')}</a>${resultBlock(last, null)}</section>` : '';
   const nextCard = upNext.length ? `<section class="card"><a class="card-h" href="#/jadwal"><h2>${tx('Next up')}</h2>${icon('i-right', 'chev')}</a>${upNext.slice(0, 2).map(m => matchRow(m)).join('')}</section>` : '';
   const cards = live0
-    ? [skel('table', esc(E.compName(dom())))]
+    ? [skel('livem', tx('Live')), skel('table', esc(E.compName(dom()))), nextCard, skel('news', tx('News'))]
     : [fresh ? lastCard : '', nextCard, fresh ? '' : lastCard, skel('table', esc(E.compName(dom()))), skel('news', tx('News'))];
   view(`
     ${next ? heroHTML(next) : `<div class="hero empty-hero"><p>${tx('No upcoming matches yet.')}</p></div>`}
@@ -441,6 +441,7 @@ async function renderHome(seq) {
         live[next.id] = await E.summary(next.league, next.id, true);
         if (seq !== renderSeq) return;
         const h = document.querySelector('.hero'); if (h) h.outerHTML = heroHTML(next);
+        const lm = $('livem'); if (lm) lm.outerHTML = liveCard(live[next.id]);
         if (live[next.id].match.state === 'post') { clearInterval(liveTimer); loadMatches(true); }
       } catch { /* coba lagi nanti */ }
     };
@@ -1132,6 +1133,27 @@ async function renderPlayer(id, seq) {
     ${byComp.length ? `<h3 class="month">${tx('By competition')}</h3><section class="card">
       <div class="sp th"><span class="grow"></span><span class="c">${tx('Apps')}</span><span class="c">${tx('Goals')}</span><span class="c">Ast</span></div>
       ${byComp.map(([l, v]) => `<div class="sp"><span class="grow"><b>${esc(E.compName(l) || l)}</b></span><span class="c num">${v.apps}</span><span class="c num${v.goals ? '' : ' dim'}">${v.goals}</span><span class="c num${v.assists ? '' : ' dim'}">${v.assists}</span></div>`).join('')}</section>` : ''}`);
+}
+
+// Beranda saat live: momen terbaru (terbaru di atas) + statistik ringkas, diperbarui tiap 30 detik
+function liveCard(s) {
+  const m = s.match;
+  const ev = s.events.filter(e => !e.shootout && e.kind !== 'sub').slice(-4).reverse();
+  const rows = ev.map(e => {
+    const [ic, label] = KIND[e.kind];
+    const mark = e.kind === 'yellow' || e.kind === 'red' ? `<span class="cardk ${e.kind}"></span>` : icon(ic, e.kind === 'penmiss' ? 'miss' : '');
+    return `<div class="ev2${/goal|pen|og/.test(e.kind) && e.kind !== 'penmiss' ? ' is-goal' : ''}"><span class="min num">${esc(e.min)}</span><span class="mk">${mark}</span>
+      <span class="who"><b>${esc(e.who)}</b><small>${label}</small></span>${crest(e.side === 'home' ? m.home : m.away, 22)}</div>`;
+  }).join('');
+  const h = s.stats.home, a = s.stats.away;
+  const stat = h && a ? STATS.filter(([k]) => ['possessionPct', 'totalShots', 'shotsOnTarget'].includes(k) && h[k] != null && a[k] != null && h[k] !== '').map(([k, label, f]) => {
+    const hv = Number(h[k]) || 0, av = Number(a[k]) || 0, tot = hv + av || 1, fmt = f || (v => v);
+    return `<div class="st"><div class="st-v"><b class="num">${esc(fmt(h[k]))}</b><span>${label}</span><b class="num">${esc(fmt(a[k]))}</b></div>
+      <div class="st-b"><i class="${hv >= av ? 'lead' : ''} ${m.us === 'home' ? 'us' : ''}" style="width:${(hv / tot) * 100}%"></i><i class="${av >= hv ? 'lead' : ''} ${m.us === 'away' ? 'us' : ''}" style="width:${(av / tot) * 100}%"></i></div></div>`;
+  }).join('') : '';
+  return `<section class="card" id="livem"><a class="card-h" href="#/laga/${m.league}/${m.id}"><h2>${tx('Live')}</h2>${icon('i-right', 'chev')}</a>
+    ${rows ? `<div class="tl">${rows}</div>` : `<p class="muted-p">${tx('No key events yet.')}</p>`}
+    ${stat ? `<div class="stats lv">${stat}</div>` : ''}</section>`;
 }
 
 // tab Performa: pertemuan terakhir (beberapa musim) & pemain absen, dimuat setelah tab tampil
