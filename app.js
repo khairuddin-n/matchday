@@ -2,7 +2,7 @@ import * as E from './espn.js';
 import { drawCard, shareBlob } from './share.js';
 import { tx, LANG, LANG_PREF, LOCALE, setLang } from './i18n.js';
 
-const VERSION = '2.9.0';
+const VERSION = '2.9.1';
 const BARCA_ICS = 'https://khairuddin-n.github.io/matchday/barca.ics';
 // Donasi (rilis 3). Kosong = placeholder "Coming soon". Isi dengan link halaman Saweria/Trakteer.
 const DONATE = { url: '', via: 'Saweria' };
@@ -557,7 +557,7 @@ async function renderTable(league, sub, seq, opts, ymd = '') {
   const canTable = E.hasTable(league), canKo = E.hasKnockout(league);
   const picker = `<button class="comp-pick" data-act="comp-sheet">${esc(E.compName(league))}${comps.length > 1 ? icon('i-down') : ''}</button>`;
   top(`<h1>${tx('Standings')}</h1>`);
-  const subs = [canTable && ['table', tx('Table')], canKo && ['ko', koName(league)], ['scorers', tx('Scorers')], ['matches', tx('Matches')]].filter(Boolean);
+  const subs = [canTable && ['table', tx('Table')], canKo && ['ko', koName(league)], ['scorers', tx('Scorers')]].filter(Boolean);   // jadwal ada di tab Jadwal
   view(picker + loading());
 
   // knockout diambil dulu (kalau ada) untuk menentukan sub-tab bawaan
