@@ -62,6 +62,18 @@ export default {
         const n = await env.DB.prepare('SELECT COUNT(*) AS n FROM subs').first();
         return json({ subscribers: n ? n.n : 0, lastTick: t ? JSON.parse(t.data) : null });
       }
+      // cek banyak kode kompetisi sekaligus: /check?l=esp.1,eng.fa,...
+      if (url.pathname === '/check') {
+        const ls = (url.searchParams.get('l') || '').split(',').filter(c => COMP_RE.test(c)).slice(0, 40);
+        const out = await Promise.all(ls.map(async l => {
+          try {
+            const d = await espn(`/${l}/scoreboard`);
+            const lg = (d.leagues || [])[0] || {};
+            return { l, ok: true, name: lg.name || '', season: (lg.season && lg.season.displayName) || '', events: (d.events || []).length };
+          } catch (e) { return { l, ok: false, error: String(e.message || e).slice(0, 60) }; }
+        }));
+        return json(out);
+      }
       // diagnosa: status mentah dari ESPN untuk satu path
       if (url.pathname === '/diag') {
         const p = url.searchParams.get('p') || '/esp.1/teams/83/schedule';
@@ -76,7 +88,7 @@ export default {
         }
         return json(out);
       }
-      return json({ ok: true, service: 'matchday-push', version: '1.1.0' });
+      return json({ ok: true, service: 'matchday-push', version: '1.2.0' });
     } catch (e) {
       return json({ error: String(e && e.message || e) }, 500);
     }
