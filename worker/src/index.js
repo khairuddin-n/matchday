@@ -2,7 +2,9 @@
 // Bonus: kalender .ics langsung untuk klub mana pun (/ics/<team>.ics?c=<kompetisi,...>).
 import { sendPush } from './webpush.js';
 
-const ESPN = 'https://site.web.api.espn.com/apis/site/v2/sports/soccer';
+const HOSTS = ['https://site.api.espn.com', 'https://site.web.api.espn.com'];
+const ESPN_PATH = '/apis/site/v2/sports/soccer';
+const HEADERS = { 'User-Agent': 'matchday-push/1.0 (+https://github.com/khairuddin-n/matchday)', Accept: 'application/json' };
 const DEFAULT_PREFS = { reminder: true, lineup: true, kickoff: true, goals: true, ht: false, ft: true };
 const COMP_RE = /^[a-z0-9_.]{2,40}$/;
 
@@ -55,7 +57,21 @@ export default {
         return new Response(body, { headers: { 'Content-Type': 'text/calendar; charset=utf-8', 'Cache-Control': 'public, max-age=3600', ...cors } });
       }
 
-      return json({ ok: true, service: 'matchday-push', version: '1.0.0' });
+      // diagnosa: status mentah dari ESPN untuk satu path
+      if (url.pathname === '/diag') {
+        const p = url.searchParams.get('p') || '/esp.1/teams/83/schedule';
+        if (!/^\/[\w.\/?=&,-]+$/.test(p)) return json({ error: 'bad path' }, 400);
+        const out = [];
+        for (const h of HOSTS) {
+          try {
+            const r = await fetch(h + ESPN_PATH + p, { headers: HEADERS });
+            const t = await r.text();
+            out.push({ host: h, status: r.status, bytes: t.length, head: t.slice(0, 160) });
+          } catch (e) { out.push({ host: h, error: String(e.message || e) }); }
+        }
+        return json(out);
+      }
+      return json({ ok: true, service: 'matchday-push', version: '1.0.1' });
     } catch (e) {
       return json({ error: String(e && e.message || e) }, 500);
     }
@@ -68,9 +84,15 @@ export default {
 
 // ---------- ESPN ----------
 async function espn(path) {
-  const r = await fetch(ESPN + path, { headers: { 'User-Agent': 'matchday-push/1.0' }, cf: { cacheTtl: 20 } });
-  if (!r.ok) throw new Error(`ESPN ${r.status} ${path}`);
-  return r.json();
+  let err;
+  for (const h of HOSTS) {
+    try {
+      const r = await fetch(h + ESPN_PATH + path, { headers: HEADERS });
+      if (!r.ok) throw new Error(`ESPN ${r.status} ${h}${path}`);
+      return await r.json();
+    } catch (e) { err = e; }
+  }
+  throw err;
 }
 const scoreOf = s => (s == null ? null : typeof s === 'object' ? (s.displayValue ?? s.value) : s);
 function norm(e, comp) {
