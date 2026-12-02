@@ -1,8 +1,10 @@
 import * as E from './espn.js';
 import { drawCard, shareBlob } from './share.js';
 
-const VERSION = '2.4.0';
+const VERSION = '2.4.1';
 const BARCA_ICS = 'https://khairuddin-n.github.io/matchday/barca.ics';
+// Donasi (rilis 3). Kosong = placeholder "Coming soon". Isi dengan link halaman Saweria/Trakteer.
+const DONATE = { url: '', via: 'Saweria' };
 // Alamat Cloudflare Worker, ditulis otomatis ke push.json oleh workflow deploy.
 // Kosong = notifikasi & kalender live untuk klub lain nonaktif.
 let PUSH_API = '';
@@ -1090,6 +1092,14 @@ function renderSettings() {
     <h3 class="month">Appearance</h3>
     <section class="card list">${Object.entries(THEMES).map(([k, [ic, label]]) => `<button class="row pick" data-act="set-theme" data-theme="${k}">${icon(ic)}<span class="grow"><b>${label.replace('Theme: ', '').replace(/^./, c => c.toUpperCase())}</b></span>${getTheme() === k ? icon('i-check', 'ok') : ''}</button>`).join('')}</section>
     ${notifSection()}
+    <h3 class="month">Support</h3>
+    <section class="card support">
+      <div class="sp-h">${icon('i-heart')}<b>Matchday is free</b></div>
+      <p>No ads, no subscriptions. It's made for the community and runs on free services. If it's useful to you, a small tip helps keep it going.</p>
+      ${DONATE.url
+        ? `<a class="btn" href="${esc(DONATE.url)}" target="_blank" rel="noopener">${icon('i-heart')}Support via ${esc(DONATE.via)}</a>`
+        : `<button class="btn" disabled>${icon('i-heart')}Donations coming soon</button>`}
+    </section>
     <h3 class="month">Watch</h3>
     <section class="card list"><button class="row pick" data-act="set-watch">${icon('i-play')}<span class="grow"><b>Streaming link</b><small>${getWatch() ? esc(getWatch()) : 'Shown as a "Watch" button when a match is about to start'}</small></span><span class="link">${getWatch() ? 'Edit' : 'Add'}</span></button></section>
     <h3 class="month">Calendar</h3>

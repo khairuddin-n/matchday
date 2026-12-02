@@ -443,3 +443,12 @@ a.h-team { color: inherit; }
 .inj { color: var(--loss); font-weight: 800; }
 
 #xq { margin-top: 14px; }
+
+/* ---------- dukungan ---------- */
+.support { padding: 16px; }
+.sp-h { display: flex; align-items: center; gap: 8px; font-size: 16px; }
+.sp-h .i { width: 20px; height: 20px; color: var(--loss); }
+.support p { margin: 8px 0 14px; color: var(--muted); font-size: 14px; line-height: 1.45; }
+.support .btn { width: 100%; justify-content: center; display: inline-flex; align-items: center; gap: 8px; }
+.support .btn .i { width: 18px; height: 18px; }
+.support .btn[disabled] { opacity: .55; cursor: default; }
