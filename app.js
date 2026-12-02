@@ -2,7 +2,7 @@ import * as E from './espn.js';
 import { drawCard, shareBlob } from './share.js';
 import { tx, LANG, LANG_PREF, LOCALE, setLang } from './i18n.js';
 
-const VERSION = '2.8.2';
+const VERSION = '2.8.3';
 const BARCA_ICS = 'https://khairuddin-n.github.io/matchday/barca.ics';
 // Donasi (rilis 3). Kosong = placeholder "Coming soon". Isi dengan link halaman Saweria/Trakteer.
 const DONATE = { url: '', via: 'Saweria' };
@@ -139,6 +139,17 @@ async function notifOn(prefs) {
   await pushPost('/subscribe', { subscription: sub.toJSON(), team: E.TEAM, comps: Object.keys(E.COMPS), name: E.CLUB.full || E.CLUB.name, prefs: st.prefs });
   try { localStorage.setItem(NOTIF_KEY, JSON.stringify(st)); } catch { /* abaikan */ }
   return st;
+}
+// Status notifikasi dicocokkan dengan langganan push yang sebenarnya di browser.
+// Contoh: notifikasi dinyalakan di tab browser lalu Pengaturan dibuka dari aplikasi terpasang
+// (atau sebaliknya), atau data lokal terhapus. Kalau langganan ada, status dipulihkan.
+let notifSyncing = null;
+function syncNotif() {
+  if (notifSyncing || notifState() || !pushSupported() || Notification.permission !== 'granted') return notifSyncing || Promise.resolve(false);
+  notifSyncing = navigator.serviceWorker.ready.then(reg => reg.pushManager.getSubscription())
+    .then(sub => (sub ? notifOn().then(() => true) : false)).catch(() => false)
+    .finally(() => { notifSyncing = null; });
+  return notifSyncing;
 }
 async function notifOff() {
   const st = notifState();
@@ -1267,6 +1278,7 @@ function renderReady() {
 
 // ---------- pengaturan ----------
 function renderSettings() {
+  syncNotif().then(ok => { if (ok && route().r === 'setelan') renderSettings(); });
   top(`<a class="back" href="#/" data-act="back" aria-label="${tx('Back')}">${icon('i-back')}</a><h1 class="sm">${tx('Settings')}</h1>`);
   const ics = icsUrl();
   view(`${installEvt && !isStandalone() ? `<section class="card list install-c"><button class="row pick" data-act="install">${DL_ICON}<span class="grow"><b>${tx('Install app')}</b><small>${tx('Open Matchday from your home screen, no browser bar')}</small></span><span class="link">${tx('Install')}</span></button></section>` : ''}
@@ -1456,6 +1468,7 @@ document.addEventListener('visibilitychange', () => {
 });
 
 // ---------- mulai ----------
+if (club) setTimeout(() => syncNotif(), 1500);
 render().then(() => {
   // muat ulang di belakang layar kalau data dari cache sudah agak lama
   if (club && (route().r === 'home' || route().r === 'jadwal')) loadMatches(true).then(() => { if (/^(home|jadwal)$/.test(route().r)) render(); });
