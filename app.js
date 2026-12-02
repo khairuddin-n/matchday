@@ -2,7 +2,7 @@ import * as E from './espn.js';
 import { drawCard, drawLineup, drawTable, shareBlob } from './share.js';
 import { tx, LANG, LANG_PREF, LOCALE, setLang } from './i18n.js';
 
-const VERSION = '2.11.1';
+const VERSION = '2.11.2';
 const BARCA_ICS = 'https://khairuddin-n.github.io/matchday/barca.ics';
 // Donasi (rilis 3). Kosong = placeholder "Coming soon". Isi dengan link halaman Saweria/Trakteer.
 const DONATE = { url: '', via: 'Saweria' };
@@ -103,7 +103,7 @@ function applyClubTheme(c) {
 function useClub(c) {
   club = c; E.setClub(c); applyClubTheme(c);
   try {
-    localStorage.setItem(CLUB_KEY, JSON.stringify(c));
+    E.safeSet(CLUB_KEY, JSON.stringify(c));
     const r = [c, ...recentClubs().filter(x => x.id !== c.id)].slice(0, 6);
     localStorage.setItem(RECENT_KEY, JSON.stringify(r));
   } catch { /* abaikan */ }
@@ -149,7 +149,7 @@ const tzName = () => (TZ_PREF !== 'auto' ? TZ_PREF : (Intl.DateTimeFormat().reso
 const FOLLOW_KEY = 'md_follow';
 const FOLLOW_MAX = 8;
 const follows = () => { try { return (JSON.parse(localStorage.getItem(FOLLOW_KEY)) || []).filter(c => c && c.id && (!club || c.id !== club.id)).slice(0, FOLLOW_MAX); } catch { return []; } };
-const saveFollows = l => { try { localStorage.setItem(FOLLOW_KEY, JSON.stringify(l.slice(0, FOLLOW_MAX))); } catch { /* abaikan */ } };
+const saveFollows = l => E.safeSet(FOLLOW_KEY, JSON.stringify(l.slice(0, FOLLOW_MAX)));
 const notifState = () => { try { const st = JSON.parse(localStorage.getItem(NOTIF_KEY)); return st ? { ...st, prefs: { ...NOTIF_DEF, ...(st.prefs || {}) } } : null; } catch { return null; } };
 const pushSupported = () => !!(PUSH_API && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window);
 const isStandalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
@@ -174,7 +174,7 @@ async function notifOn(prefs) {
   const comps = [...new Set([...Object.keys(E.COMPS), ...fl.flatMap(c => E.compsFor(c.league))])];
   await pushPost('/subscribe', { subscription: sub.toJSON(), team: [E.TEAM, ...fl.map(c => c.id)].join(','), comps, name: E.CLUB.full || E.CLUB.name,
     prefs: { ...st.prefs, lang: LANG, tz: tzName() } });
-  try { localStorage.setItem(NOTIF_KEY, JSON.stringify(st)); } catch { /* abaikan */ }
+  E.safeSet(NOTIF_KEY, JSON.stringify(st));
   return st;
 }
 // Status notifikasi dicocokkan dengan langganan push yang sebenarnya di browser.
@@ -224,7 +224,7 @@ async function loadMatches(fresh, stale) {
   if (club && ti && ((!club.color && ti.color) || (!club.logo && ti.logo))) {
     club = { ...club, color: club.color || ti.color, alt: club.alt || ti.alt, logo: club.logo || ti.logo };
     E.setClub(club); applyClubTheme(club);
-    try { localStorage.setItem(CLUB_KEY, JSON.stringify(club)); } catch { /* abaikan */ }
+    E.safeSet(CLUB_KEY, JSON.stringify(club));
   }
 }
 const isLive = m => m.state === 'in';
@@ -641,7 +641,7 @@ function openKinds() {
   const close = () => {
     el.classList.remove('in'); document.removeEventListener('keydown', key); setTimeout(() => el.remove(), 180);
     if (JSON.stringify(prefs) !== JSON.stringify(st.prefs)) {
-      try { localStorage.setItem(NOTIF_KEY, JSON.stringify({ ...st, prefs })); } catch { /* abaikan */ }
+      E.safeSet(NOTIF_KEY, JSON.stringify({ ...st, prefs }));
       renderSettings(); notifOn(prefs).catch(() => snack(tx('Could not save, try again')));
     }
   };
@@ -1378,6 +1378,7 @@ async function renderTeam(league, id, sub, seq, opts) {
 let PICK = [], SEL = null;
 const PICK_LG_KEY = 'md_picklg';
 let PICK_MODE = 'main';
+let FOLLOW_BACK = '', PREV_HASH = '';
 const pickBase = () => (PICK_MODE === 'follow' ? '#/ikuti' : '#/klub');
 const REGIONS = [['Indonesia', ['idn.1']], ['Europe', ['eng.1', 'eng.2', 'esp.1', 'ita.1', 'ger.1', 'fra.1', 'ned.1', 'por.1', 'sco.1', 'tur.1']],
   ['Americas', ['usa.1', 'bra.1', 'arg.1']], ['Asia', ['ksa.1']]];
@@ -1421,7 +1422,7 @@ async function renderPicker(league, seq) {
   if (follow && SEL && taken.has(SEL.id)) SEL = null;
   if (!SEL && club && !follow) SEL = club;
   const rec = recentClubs().filter(c => !taken.has(c.id));
-  view(`<div class="ob-h">${obBack(follow ? '#/setelan' : '#/')}<h1 class="ob-t">${follow ? tx('Follow another club') : tx('Choose a club')}</h1><p>${follow ? tx('You will get its notifications and see its fixtures. Your main club stays the same.') : tx('Fixtures, notifications and the app colours will follow this club.')}</p></div>
+  view(`<div class="ob-h">${obBack(follow ? (FOLLOW_BACK || '#/setelan') : '#/')}<h1 class="ob-t">${follow ? tx('Follow another club') : tx('Choose a club')}</h1><p>${follow ? tx('You will get its notifications and see its fixtures. Your main club stays the same.') : tx('Fixtures, notifications and the app colours will follow this club.')}</p></div>
     <a class="lg-field" href="${pickBase()}/liga"><span class="grow"><small>${tx('League')}</small><b>${esc(lg.name)}, ${esc(tx(lg.country))}</b></span><span class="link">${tx('Change')}</span></a>
     <label class="sfield">${icon('i-search')}<input id="pq" type="search" placeholder="${tx('Search clubs in any league')}" autocomplete="off" aria-label="${tx('Search clubs in any league')}"></label>
     <div id="pres"></div>
@@ -1656,7 +1657,7 @@ document.addEventListener('click', e => {
   if (act === 'quiet-time') {
     const st = notifState(); if (!st) return;
     const hours = Array.from({ length: 24 }, (_, i) => i);
-    const save = prefs => { try { localStorage.setItem(NOTIF_KEY, JSON.stringify({ ...st, prefs })); } catch { /* abaikan */ } renderSettings(); notifOn(prefs).catch(() => snack(tx('Could not save, try again'))); };
+    const save = prefs => { E.safeSet(NOTIF_KEY, JSON.stringify({ ...st, prefs })); renderSettings(); notifOn(prefs).catch(() => snack(tx('Could not save, try again'))); };
     openSheet(tx('Quiet hours'), [['off', tx('Off'), !st.prefs.quiet], ['set', st.prefs.quiet ? `${hh(st.prefs.qFrom)}–${hh(st.prefs.qTo)}` : tx('Set the hours'), !!st.prefs.quiet]], v => {
       if (v === 'off') return save({ ...st.prefs, quiet: false });
       setTimeout(() => pickQuiet(st, hours, save), 220);
@@ -1671,7 +1672,7 @@ document.addEventListener('click', e => {
   if (act === 'notif-pref') {
     const st = notifState(); if (!st) return;
     const prefs = { ...st.prefs, [t.dataset.k]: !st.prefs[t.dataset.k] };
-    try { localStorage.setItem(NOTIF_KEY, JSON.stringify({ ...st, prefs })); } catch { /* abaikan */ }
+    E.safeSet(NOTIF_KEY, JSON.stringify({ ...st, prefs }));
     renderSettings();
     notifOn(prefs).catch(() => snack(tx('Could not save, try again')));
     return;
@@ -1744,11 +1745,18 @@ document.addEventListener('click', e => {
     if (!SEL) return;
     if (PICK_MODE === 'follow') {
       if (follows().length >= FOLLOW_MAX) { snack(tx('You follow the maximum of {0} other clubs. Remove one to add another.', FOLLOW_MAX)); return; }
-      const c = SEL; SEL = null;
-      saveFollows([...follows(), { id: c.id, league: c.league, name: c.name, full: c.full || c.name, abbr: c.abbr, logo: c.logo }]);
+      const c = SEL;
+      const ok = saveFollows([...follows(), { id: String(c.id), league: c.league, name: c.name, full: c.full || c.name, abbr: c.abbr, logo: c.logo }])
+        && follows().some(x => x.id === String(c.id));
+      if (!ok) { snack(tx("Couldn't save. Your phone storage for this app is full.")); return; }
+      SEL = null;
       try { sessionStorage.removeItem(PICK_LG_KEY); } catch { /* abaikan */ }
       if (notifState()) notifOn().catch(() => {});
-      FOLLOW_M = null; snack(tx('Also following {0}', c.full || c.name)); location.replace('#/setelan'); return;
+      FOLLOW_M = null; snack(tx('Also following {0}', c.full || c.name));
+      // kembali ke halaman asal; di Jadwal/Klasemen langsung tampilkan klub barunya
+      const back = FOLLOW_BACK || '#/setelan'; FOLLOW_BACK = '';
+      if (/^#\/(jadwal|klasemen)/.test(back)) setView(String(c.id));
+      location.replace(back); return;
     }
     if (club && SEL.id === club.id) { location.replace('#/'); return; }
     const first = !club, c = SEL;
@@ -1774,8 +1782,11 @@ document.addEventListener('click', e => {
   }
 });
 
-window.addEventListener('hashchange', () => {
+window.addEventListener('hashchange', e => {
   try { sessionStorage.setItem('md_nav', '1'); } catch { /* abaikan */ }
+  // ingat dari mana layar 'ikuti klub lain' dibuka
+  const from = e.oldURL ? new URL(e.oldURL).hash : '';
+  if (/^#\/ikuti/.test(location.hash) && !/^#\/ikuti/.test(from)) FOLLOW_BACK = from || '#/setelan';
   if (!route().r.startsWith('laga')) detailTab = 'momen';
   window.scrollTo(0, 0);
   render();

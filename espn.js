@@ -76,8 +76,27 @@ const LS = 'md:';
 function cacheGet(url) {
   try { const v = JSON.parse(localStorage.getItem(LS + url)); return v || null; } catch { return null; }
 }
+// Penyimpanan HP terbatas (±5 MB). Cache ESPN dibuang mulai dari yang tertua bila penuh,
+// supaya data penting (klub, notifikasi, klub yang diikuti) tetap bisa disimpan.
+export function pruneCache(fraction = 0.5) {
+  const keys = [];
+  for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith(LS)) keys.push(k); }
+  const aged = keys.map(k => { let t = 0; try { t = JSON.parse(localStorage.getItem(k)).t || 0; } catch { /* rusak: buang dulu */ } return [k, t]; }).sort((a, b) => a[1] - b[1]);
+  aged.slice(0, Math.max(1, Math.ceil(aged.length * fraction))).forEach(([k]) => localStorage.removeItem(k));
+  return aged.length;
+}
+/** Simpan dengan aman: kalau penuh, kosongkan cache lalu coba lagi. Mengembalikan true bila tersimpan. */
+export function safeSet(key, value) {
+  for (let i = 0; i < 4; i++) {
+    try { localStorage.setItem(key, value); return true; }
+    catch { if (!pruneCache(i < 3 ? 0.5 : 1)) break; }
+  }
+  return false;
+}
 function cachePut(url, data) {
-  try { localStorage.setItem(LS + url, JSON.stringify({ t: Date.now(), data })); } catch { /* penuh: abaikan */ }
+  const v = JSON.stringify({ t: Date.now(), data });
+  if (v.length > 400000) return;        // jangan simpan respons raksasa
+  try { localStorage.setItem(LS + url, v); } catch { try { pruneCache(0.5); localStorage.setItem(LS + url, v); } catch { /* tetap penuh: lewati */ } }
 }
 
 // maxAge: pakai cache tanpa jaringan kalau masih lebih muda dari ini (ms)

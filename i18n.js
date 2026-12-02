@@ -141,6 +141,7 @@ const ID = {
   'Finish': 'Selesai',
   'Show club': 'Tampilkan klub', 'Add': 'Tambah',
   'You follow the maximum of {0} other clubs. Remove one to add another.': 'Kamu sudah mengikuti maksimal {0} klub lain. Hapus satu untuk menambah klub baru.',
+  "Couldn't save. Your phone storage for this app is full.": 'Gagal menyimpan. Penyimpanan aplikasi di HP-mu penuh.',
   'Permission denied': 'Izin ditolak'
 };
 
