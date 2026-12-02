@@ -2,7 +2,7 @@ import * as E from './espn.js';
 import { drawCard, shareBlob } from './share.js';
 import { tx, LANG, LANG_PREF, LOCALE, setLang } from './i18n.js';
 
-const VERSION = '2.7.2';
+const VERSION = '2.7.3';
 const BARCA_ICS = 'https://khairuddin-n.github.io/matchday/barca.ics';
 // Donasi (rilis 3). Kosong = placeholder "Coming soon". Isi dengan link halaman Saweria/Trakteer.
 const DONATE = { url: '', via: 'Saweria' };
@@ -202,6 +202,7 @@ async function render(opts = {}) {
   if (r === 'klub' && a === 'liga') return renderLeaguePick();
   if (r === 'klub') return renderPicker(a, seq);
   if (!club) return renderWelcome();
+  if (r !== 'siap' && firstAppOpen()) { location.replace('#/siap'); return; }
   if (r === 'siap') return renderReady();
   if (r === 'setelan') return renderSettings();
   if (r === 'laga') return renderMatch(a, b, seq, opts);
@@ -1190,18 +1191,25 @@ async function pickSearch(raw, base) {
 }
 
 // ---------- pasang aplikasi (PWA) ----------
-let installEvt = null, installSkipped = false, installStep = false;
+let installEvt = null, installSkipped = false, installStep = false, installed = false;
+const ASKED_KEY = 'md_asked';
 window.addEventListener('beforeinstallprompt', e => {
   e.preventDefault(); installEvt = e;
   if (route().r === 'siap') renderReady();
   if (route().r === 'setelan') renderSettings();
 });
 window.addEventListener('appinstalled', () => {
-  installEvt = null; snack(tx('Matchday installed'));
+  installEvt = null; installed = true;
   if (route().r === 'siap') renderReady();
   if (route().r === 'setelan') renderSettings();
 });
 const DL_ICON = '<svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>';
+const markAsked = () => { try { localStorage.setItem(ASKED_KEY, '1'); } catch { /* abaikan */ } return true; };
+function firstAppOpen() {
+  if (!isStandalone() || !pushSupported() || notifState()) return false;
+  try { if (localStorage.getItem(ASKED_KEY)) return false; localStorage.setItem(ASKED_KEY, '1'); } catch { return false; }
+  return true;
+}
 const iosSafari = () => isIOS() && !isStandalone();
 // langkah pasang: tampil kalau belum terpasang dan browser bisa memasang (tombol langsung) atau iPhone (lewat Bagikan)
 const needInstall = () => !isStandalone() && !installSkipped && (!!installEvt || iosSafari());
@@ -1223,7 +1231,10 @@ function renderReady() {
   const stepNo = install ? 1 : steps;
   const stepLbl = steps > 1 ? `<span class="step">${tx('Step {0} of {1}', stepNo, steps)}</span>` : '';
   let q;
-  if (install && installEvt) q = `${stepLbl}<b>${tx('Install Matchday on this phone')}</b>
+  if (installed) q = `<b>${tx('Matchday is installed')}</b>
+      <small>${tx('Open it from the Matchday icon on your home screen. You can turn on notifications there.')}</small>
+      <div class="ready-l"><button data-act="ready-browser">${tx('Continue in the browser')}</button><a href="#/klub">${tx('Change club')}</a></div>`;
+  else if (install && installEvt) q = `${stepLbl}<b>${tx('Install Matchday on this phone')}</b>
       <small>${tx('It opens from your home screen like a regular app, and notifications arrive more reliably.')}</small>
       <button class="btn big light" data-act="ready-install">${DL_ICON}${tx('Install app')}</button>
       <div class="ready-l"><button data-act="ready-skip">${tx('Skip')}</button><a href="#/klub">${tx('Change club')}</a></div>`;
@@ -1231,7 +1242,7 @@ function renderReady() {
       <small>${tx('On iPhone this is required for notifications. Tap {0} Share in Safari, then Add to Home Screen.', `<svg class="i ios-share" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M8 7l4-4 4 4M6 11H5v10h14V11h-1"/></svg>`)}</small>
       <button class="btn big light" data-act="ready-skip">${tx('Done')}</button>
       <div class="ready-l"><button data-act="ready-skip">${tx('Skip')}</button><a href="#/klub">${tx('Change club')}</a></div>`;
-  else if (canNotif) q = `${stepLbl}<b>${tx('Get notified at kick-off and for every goal?')}</b><small>${tx('You can change this any time in Settings.')}</small>
+  else if (canNotif && markAsked()) q = `${stepLbl}<b>${tx('Get notified at kick-off and for every goal?')}</b><small>${tx('You can change this any time in Settings.')}</small>
       <button class="btn big light" data-act="ready-notif">${tx('Turn on notifications')}</button>
       <div class="ready-l"><a href="#/">${tx('Not now')}</a><a href="#/klub">${tx('Change club')}</a></div>`;
   else q = `<a class="btn big light" href="#/">${tx('Open Matchday')}</a>
@@ -1403,11 +1414,12 @@ document.addEventListener('click', e => {
   }
   if (act === 'ready-install') {
     t.disabled = true;
-    doInstall().then(ok => { if (!ok) installSkipped = true; renderReady(); });
+    doInstall().then(ok => { if (ok) installed = true; else installSkipped = true; renderReady(); });
     return;
   }
   if (act === 'donate-soon') { snack(tx('Donations are coming soon.')); return; }
   if (act === 'ready-skip') { installSkipped = true; renderReady(); return; }
+  if (act === 'ready-browser') { installed = false; installSkipped = true; renderReady(); return; }
   if (act === 'install') { doInstall().then(() => renderSettings()); return; }
   if (act === 'ready-notif') {
     t.disabled = true; t.textContent = tx('Turning on…');

@@ -112,6 +112,8 @@ const ID = {
   'On iPhone this is required for notifications. Tap {0} Share in Safari, then Add to Home Screen.': 'Di iPhone, ini wajib agar notifikasi bisa jalan. Ketuk {0} Bagikan di Safari, lalu Tambah ke Layar Utama.',
   'Open Matchday from your home screen, no browser bar': 'Buka Matchday dari layar utama, tanpa bilah browser',
   'Support Matchday': 'Dukung Matchday', 'Coming soon': 'Segera hadir', 'Data from ESPN, unofficial.': 'Data dari ESPN, tidak resmi.',
+  'Matchday is installed': 'Matchday sudah terpasang', 'Continue in the browser': 'Lanjut di browser saja',
+  'Open it from the Matchday icon on your home screen. You can turn on notifications there.': 'Buka lewat ikon Matchday di layar utama HP-mu. Notifikasi bisa dinyalakan dari sana.',
   'Permission denied': 'Izin ditolak'
 };
 
