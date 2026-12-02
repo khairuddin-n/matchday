@@ -2,7 +2,7 @@ import * as E from './espn.js';
 import { drawCard, shareBlob } from './share.js';
 import { tx, LANG, LANG_PREF, LOCALE, setLang } from './i18n.js';
 
-const VERSION = '2.8.1';
+const VERSION = '2.8.2';
 const BARCA_ICS = 'https://khairuddin-n.github.io/matchday/barca.ics';
 // Donasi (rilis 3). Kosong = placeholder "Coming soon". Isi dengan link halaman Saweria/Trakteer.
 const DONATE = { url: '', via: 'Saweria' };
@@ -1254,8 +1254,7 @@ function renderReady() {
   else if (canNotif && markAsked()) q = `${stepLbl}<b>${tx('Get notified at kick-off and for every goal?')}</b><small>${tx('You can change this any time in Settings.')}</small>
       <button class="btn big light" data-act="ready-notif">${tx('Turn on notifications')}</button>
       <div class="ready-l"><a href="#/">${tx('Not now')}</a><a href="#/klub">${tx('Change club')}</a></div>`;
-  else q = `<a class="btn big light" href="#/">${tx('Open Matchday')}</a>
-      <div class="ready-l"><a href="#/klub">${tx('Change club')}</a></div>`;
+  else { location.replace('#/'); return; }   // tidak ada yang perlu ditanyakan: langsung ke Beranda
   view(`<section class="ready">
       <div class="scarf" aria-hidden="true"><i></i></div>
       <div class="ready-b">
