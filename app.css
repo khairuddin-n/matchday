@@ -160,7 +160,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .c-t { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; }
 .c-t b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .c-n { width: 30px; text-align: center; color: var(--muted); }
-.c-n.hide-s { width: 58px; }
+.c-n.hide-s { width: 66px; white-space: nowrap; letter-spacing: -.01em; }
 .c-p { width: 38px; text-align: right; font-weight: 800; }
 .legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: -2px 4px 14px; font-size: 12px; color: var(--muted); }
 .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
@@ -364,3 +364,37 @@ button.row { width: 100%; text-align: left; }
 .recent::-webkit-scrollbar { display: none; }
 .rc { flex: none; width: 68px; display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 10px 4px 8px; background: var(--surface); border-radius: 14px; box-shadow: var(--shadow); font-size: 11.5px; font-weight: 700; color: var(--muted); }
 .rc span { max-width: 60px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---------- standings: pemilih kompetisi, sheet, knockout ---------- */
+.comp-pick { display: inline-flex; align-items: center; gap: 6px; margin: 14px 0 10px; padding: 0 14px 0 16px; min-height: 42px; border-radius: 21px; background: var(--surface); box-shadow: var(--shadow); font-size: 16px; font-weight: 750; color: var(--text); }
+.comp-pick .i { width: 18px; height: 18px; color: var(--muted); }
+.sheet-bg { position: fixed; inset: 0; z-index: 50; background: rgba(0,0,0,0); transition: background .18s; display: flex; align-items: flex-end; justify-content: center; }
+.sheet-bg.in { background: rgba(0,0,0,.4); }
+.sheet { width: 100%; max-width: 560px; max-height: 80vh; overflow-y: auto; background: var(--surface); border-radius: 20px 20px 0 0; padding: 8px 16px calc(16px + env(safe-area-inset-bottom)); transform: translateY(100%); transition: transform .18s ease-out; }
+.sheet-bg.in .sheet { transform: none; }
+.sheet-grip { width: 40px; height: 4px; border-radius: 2px; background: var(--line); margin: 4px auto 10px; }
+.sheet h3 { margin: 4px 0 6px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.sheet .row { border-top: 1px solid var(--line); }
+.sheet .row:first-of-type { border-top: 0; }
+.sheet .row.on b { color: var(--brand-text); }
+.ties { padding: 0 14px; }
+.tie { display: block; padding: 12px 0; border-top: 1px solid var(--line); color: inherit; }
+.tie:first-child { border-top: 0; }
+.tie.me { background: var(--me); margin: 0 -14px; padding: 12px 14px; }
+.ties .tie.me:first-child { border-radius: 16px 16px 0 0; }
+.kh, .kt { display: grid; grid-template-columns: 22px 1fr; grid-auto-flow: column; grid-auto-columns: 30px; align-items: center; column-gap: 8px; }
+.kh { grid-template-columns: 22px 1fr; font-size: 10.5px; font-weight: 700; color: var(--muted); text-transform: uppercase; margin-bottom: 2px; }
+.kh::before { content: ""; grid-column: 1 / 3; }
+.kh span, .kt .lg, .kt .ag { text-align: center; }
+.kt { min-height: 30px; }
+.kt b { font-size: 14.5px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kt .lg { font-size: 14px; color: var(--muted); font-weight: 600; }
+.kt .lg sup { font-size: 9.5px; margin-left: 1px; }
+.kt .lg.live { color: var(--loss); }
+.kt .ag { font-size: 15px; font-weight: 800; }
+.kt.w b, .kt.w .ag { color: var(--text); font-weight: 800; }
+.kt.l b, .kt.l .ag { color: var(--muted); font-weight: 600; }
+.kn { display: flex; align-items: center; gap: 6px; margin: 4px 0 0 30px; font-size: 12px; color: var(--muted); font-weight: 600; }
+.sheet .row { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 0; }
+.sheet .row .grow { display: flex; flex-direction: column; min-width: 0; }
+.sheet .row .ok { width: 20px; height: 20px; flex: none; }

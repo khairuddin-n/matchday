@@ -360,3 +360,166 @@ export async function news(fresh) {
   const mine = all.filter(a => a.teams.includes(TEAM));
   return (mine.length ? mine : all.filter(a => !a.teams.length || a.teams.includes(TEAM))).sort((a, b) => b.date - a.date);
 }
+
+// ---------- fase knockout / playoff ----------
+// ESPN: scoreboard hanya menerima SATU tanggal (YYYYMMDD, waktu AS timur) atau satu bulan (YYYYMM).
+// Data bulanan bisa basi (skor & tim TBD lama), jadi hanya dipakai untuk menemukan tanggal & pasangan;
+// skor diambil dari data per tanggal.
+// Liga domestik yang punya playoff (selain itu liga domestik tidak dicari knockout-nya)
+export const PLAYOFF_LEAGUES = ['usa.1', 'eng.2', 'idn.1'];
+const NON_KO = /^(regular-season|league-phase|league-stage|group-stage|groups?-|matchday|preseason|first-stage|apertura|clausura)/;
+export const hasKnockout = l => l !== CLUB.league || PLAYOFF_LEAGUES.includes(l);
+
+const mem = new Map();   // cache di memori untuk respons besar (jangan masuk localStorage)
+async function getMem(path, maxAge) {
+  const c = mem.get(path);
+  if (c && Date.now() - c.t < maxAge) return c.data;
+  for (const h of HOSTS) {
+    try { const data = await fetchJson(h + path); mem.set(path, { t: Date.now(), data }); return data; } catch (e) { /* host berikut */ }
+  }
+  if (c) return c.data;
+  throw new Error('ESPN unavailable');
+}
+
+const et = t => new Date(t - 5 * 3600000).toISOString().slice(0, 10).replace(/-/g, '');   // tanggal ESPN (≈ waktu AS timur)
+const title = s => s.replace(/^(eastern|western)-conference-playoffs---/, (m, c) => (c === 'eastern' ? 'East' : 'West') + ' · ').replace(/---/g, ' – ').replace(/-/g, ' ').replace(/\b\w/g, c => c.toUpperCase())
+  .replace(/\bRd\b/g, 'Round').replace(/\bOf\b/g, 'of').replace(/\bMls\b/g, 'MLS');
+
+/** Info kompetisi: kalender babak (kalau ada label) & daftar tanggal laga. */
+export async function compInfo(league) {
+  const d = await getMem(`${BASE}/${league}/scoreboard`, 6 * 3600 * 1000);
+  const lg = (d.leagues || [])[0] || {};
+  const cal = lg.calendar || [];
+  let rounds = [], dates = [];
+  if (cal.length && typeof cal[0] === 'object') {
+    const entries = cal.flatMap(c => (c.entries && c.entries.length ? c.entries : [c]));
+    rounds = entries.map(x => ({ label: x.label || '', start: Date.parse(x.startDate), end: Date.parse(x.endDate) })).filter(x => !isNaN(x.start));
+  } else dates = cal.map(Date.parse).filter(x => !isNaN(x));
+  return { rounds, dates, season: (lg.season && lg.season.displayName) || '' };
+}
+
+function koSide(c) {
+  const t = c.team || {};
+  const sc = scoreOf(c.score), so = scoreOf(c.shootoutScore);
+  const tbd = !t.id || /^TBD/i.test(t.displayName || t.name || '');
+  return {
+    id: tbd ? '' : String(t.id), name: tbd ? 'TBD' : (t.shortDisplayName || t.displayName || t.name || ''),
+    abbr: t.abbreviation || '', logo: tbd ? '' : logoOf(t),
+    score: sc === null || sc === undefined || sc === '' ? null : Number(sc),
+    pens: so === null || so === undefined || so === '' ? null : Number(so), winner: c.winner === true
+  };
+}
+function koGame(e) {
+  const c = (e.competitions || [])[0] || {};
+  const st = (c.status || e.status || {}).type || {};
+  const cs = c.competitors || [];
+  const leg = c.leg && c.leg.value;
+  return {
+    id: String(e.id), date: Date.parse(e.date || c.date), slug: (e.season && e.season.slug) || '',
+    state: st.state || 'pre', detail: st.shortDetail || '', leg: leg || null,
+    home: koSide(cs.find(x => x.homeAway === 'home') || cs[0] || {}),
+    away: koSide(cs.find(x => x.homeAway === 'away') || cs[1] || {}),
+    tbd: e.timeValid === false || c.timeValid === false
+  };
+}
+
+/**
+ * Babak knockout satu kompetisi: [{ label, start, ties: [{ a, b, games, agg, wins, bestOf, winner, done }] }]
+ * a/b: tim (a = tuan rumah laga pertama). agg: [golA, golB] (dua leg). wins: [menangA, menangB] (best-of-3).
+ */
+export async function knockout(league, fresh) {
+  const info = await compInfo(league).catch(() => ({ rounds: [], dates: [] }));
+  const now = Date.now();
+  const isKoLabel = l => !/league phase|regular|group|matchday/i.test(l);
+  // jendela pencarian: dari awal babak knockout pertama (kalender berlabel) atau 75 hari lalu, s.d. 60 hari ke depan
+  const koRounds = info.rounds.filter(r => isKoLabel(r.label));
+  const from = koRounds.length ? Math.max(koRounds[0].start, now - 400 * 864e5) : now - 75 * 864e5;
+  const to = now + 60 * 864e5;
+  if (koRounds.length && koRounds[0].start > to) return { rounds: [], startsAt: koRounds[0].start, startsLabel: koRounds[0].label };
+  const months = [];
+  for (let d = new Date(from); d <= to; d = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1))) {
+    months.push(`${d.getUTCFullYear()}${String(d.getUTCMonth() + 1).padStart(2, '0')}`);
+    if (months.length > 6) break;
+  }
+  const snap = await Promise.all(months.map(m => getMem(`${BASE}/${league}/scoreboard?dates=${m}&limit=500`, fresh ? 30 * 60 * 1000 : 3 * 3600 * 1000).catch(() => null)));
+  const games = new Map();
+  snap.forEach(d => d && (d.events || []).forEach(e => { const g = koGame(e); if (!NON_KO.test(g.slug) && !isNaN(g.date)) games.set(g.id, g); }));
+  // skor segar: per tanggal untuk laga yang sudah/sedang dimainkan (≤ besok)
+  const days = [...new Set([...games.values()].filter(g => g.date < now + 864e5).map(g => et(g.date)))];
+  const fresher = await Promise.all(days.map(d => {
+    const done = [...games.values()].every(g => et(g.date) !== d || g.state === 'post');
+    const age = d < et(now - 2 * 864e5) ? 24 * 3600 * 1000 : fresh ? 0 : 2 * 60 * 1000;
+    return getMem(`${BASE}/${league}/scoreboard?dates=${d}`, done && d < et(now - 2 * 864e5) ? 24 * 3600 * 1000 : age).catch(() => null);
+  }));
+  fresher.forEach(d => d && (d.events || []).forEach(e => { const g = koGame(e); if (!NON_KO.test(g.slug)) games.set(g.id, g); }));
+  if (!games.size) {
+    const next = koRounds.find(r => r.start > now);
+    return { rounds: [], startsAt: next ? next.start : null, startsLabel: next ? next.label : '' };
+  }
+
+  // babak: label dari kalender (kalau tanggal masuk rentang babak berlabel), kalau tidak dari slug
+  const labelOf = g => {
+    const r = koRounds.find(x => g.date >= x.start && g.date < x.end);
+    return r ? r.label.replace(/^Rd of/, 'Round of') : title(g.slug || 'Knockout');
+  };
+  const byRound = new Map();
+  [...games.values()].sort((a, b) => a.date - b.date).forEach(g => {
+    const key = g.slug && !koRounds.length ? g.slug : labelOf(g);
+    if (!byRound.has(key)) byRound.set(key, { label: labelOf(g), start: g.date, games: [] });
+    byRound.get(key).games.push(g);
+  });
+  const bestOf3 = (lg, slug) => lg === 'usa.1' && /round-one/.test(slug);
+  const rounds = [...byRound.values()].map(r => {
+    const ties = new Map();
+    r.games.forEach(g => {
+      const ids = [g.home.id, g.away.id];
+      const key = ids.every(Boolean) ? ids.slice().sort().join('-') : 'g' + g.id;
+      if (!ties.has(key)) ties.set(key, { a: g.home, b: g.away, games: [] });
+      ties.get(key).games.push(g);
+    });
+    return {
+      label: r.label, start: r.start,
+      ties: [...ties.values()].map(t => {
+        const A = t.a.id, gs = t.games;
+        const sideOf = (g, id) => (g.home.id === id ? g.home : g.away);
+        const played = gs.filter(g => g.state === 'post');
+        const live = gs.some(g => g.state === 'in');
+        const tie = { a: t.a, b: t.b, games: gs, agg: null, wins: null, bestOf: 0, winner: null, done: false, live };
+        if (bestOf3(league, gs[0].slug)) {
+          tie.bestOf = 3;
+          const w = [0, 0];
+          played.forEach(g => {
+            const x = sideOf(g, A), y = g.home === x ? g.away : g.home;
+            const aWon = x.winner || (x.score > y.score) || (x.score === y.score && x.pens != null && y.pens != null && x.pens > y.pens);
+            const bWon = y.winner || (y.score > x.score) || (x.score === y.score && x.pens != null && y.pens != null && y.pens > x.pens);
+            if (aWon) w[0]++; else if (bWon) w[1]++;
+          });
+          tie.wins = w;
+          if (w[0] >= 2 || w[1] >= 2) { tie.winner = w[0] >= 2 ? A : t.b.id; tie.done = true; }
+        } else if (A && t.b.id) {
+          const agg = [0, 0];
+          played.forEach(g => { const x = sideOf(g, A), y = g.home === x ? g.away : g.home; agg[0] += x.score || 0; agg[1] += y.score || 0; });
+          if (gs.some(g => g.state !== 'pre')) tie.agg = gs.length > 1 ? agg : null;
+          const all = played.length === gs.length && played.length > 0;
+          if (all) {
+            const last = played[played.length - 1], x = sideOf(last, A), y = last.home === x ? last.away : last.home;
+            if (agg[0] !== agg[1]) tie.winner = agg[0] > agg[1] ? A : t.b.id;
+            else if (x.pens != null && y.pens != null && x.pens !== y.pens) tie.winner = x.pens > y.pens ? A : t.b.id;
+            else if (x.winner || y.winner) tie.winner = x.winner ? A : t.b.id;
+            // dua leg tapi baru satu yang ada di data: belum selesai
+            tie.done = !!tie.winner && !(gs.length === 1 && gs[0].leg === 1);
+            if (!tie.done) tie.winner = null;
+          }
+        }
+        tie.pens = (() => {
+          const last = played[played.length - 1];
+          if (!last || last.home.pens == null || last.away.pens == null) return null;
+          const x = sideOf(last, A), y = last.home === x ? last.away : last.home;
+          return [x.pens, y.pens];
+        })();
+        return tie;
+      })
+    };
+  });
+  return { rounds, startsAt: null, startsLabel: '' };
+}

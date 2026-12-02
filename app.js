@@ -1,7 +1,7 @@
 import * as E from './espn.js';
 import { drawCard, shareBlob } from './share.js';
 
-const VERSION = '2.1.2';
+const VERSION = '2.2.0';
 const BARCA_ICS = 'https://khairuddin-n.github.io/matchday/barca.ics';
 // Alamat Cloudflare Worker, ditulis otomatis ke push.json oleh workflow deploy.
 // Kosong = notifikasi & kalender live untuk klub lain nonaktif.
@@ -197,7 +197,7 @@ async function render(opts = {}) {
   if (r === 'klub' || !club) return renderPicker(r === 'klub' ? a : null, seq);
   if (r === 'setelan') return renderSettings();
   if (r === 'laga') return renderMatch(a, b, seq, opts);
-  if (r === 'klasemen') return renderTable(a || dom(), seq, opts);
+  if (r === 'klasemen') return renderTable(a || dom(), b || '', seq, opts);
   if (r === 'skuad') return renderSquad(seq, opts);
   if (!M || opts.fresh) await loadMatches(opts.fresh);
   if (seq !== renderSeq) return;
@@ -252,6 +252,8 @@ function heroHTML(m) {
 const SHORT = l => E.compShort(l);
 const playedComps = () => Object.keys(E.COMPS).filter(l => l !== 'club.friendly' && (M || []).some(m => m.league === l && m.state === 'post'));
 const compsLabel = ls => (ls.length ? ls.map(SHORT).join(' + ') : E.compName(dom()));
+// semua kompetisi resmi yang diikuti klub musim ini (liga domestik selalu pertama)
+const standComps = () => [dom(), ...Object.keys(E.COMPS).filter(l => l !== dom() && l !== 'club.friendly' && (M || []).some(m => m.league === l))];
 // kompetisi ber-klasemen yang diikuti klub (liga domestik selalu ada)
 const tableComps = () => [dom(), ...Object.keys(E.COMPS).filter(l => l !== dom() && E.hasTable(l) && (M || []).some(m => m.league === l))];
 
@@ -458,18 +460,66 @@ function renderSchedule(tab) {
 }
 
 // ---------- Klasemen ----------
-async function renderTable(league, seq, opts) {
-  if (!M) await loadMatches();
-  const tc = tableComps();
-  if (!tc.includes(league)) league = dom();
-  top(`<h1>Standings</h1>`);
-  const head = tc.length > 1 ? seg(tc.map(l => [l, tc.length > 2 ? SHORT(l) : E.compName(l)]), league, 'data-league') : '';
-  view(head + loading());
-  let groups, lead;
-  try { [groups, lead] = await Promise.all([E.standings(league, opts.fresh), E.leaders(league, opts.fresh).catch(() => null)]); }
-  catch (e) { if (seq === renderSeq) view(head + errBox(e.message)); return; }
-  if (seq !== renderSeq) return;
+// ---------- Standings: pemilih kompetisi + sub-tab (Table / Knockout / Top scorers) ----------
+const KO_CACHE = {};
+const koName = l => (l === 'usa.1' || E.PLAYOFF_LEAGUES.includes(l) && l === dom() ? 'Playoffs' : E.hasTable(l) && l !== dom() ? 'Knockout' : 'Rounds');
+// status klub di satu kompetisi, untuk daftar pemilih
+function compStatus(l) {
+  const ms = (M || []).filter(m => m.league === l);
+  const next = ms.filter(m => m.state !== 'post').sort((a, b) => a.date - b.date)[0];
+  const last = ms.filter(m => m.state === 'post').sort((a, b) => b.date - a.date)[0];
+  if (next) return `Next: ${next.us === 'home' ? 'vs' : '@'} ${esc((next.us === 'home' ? next.away : next.home).name)} · ${esc(day(next.date))}`;
+  if (last) return `Last: ${esc(last.home.name)} ${last.home.score ?? ''}–${last.away.score ?? ''} ${esc(last.away.name)}`;
+  return '';
+}
+function openCompSheet(cur) {
+  const list = standComps();
+  const el = document.createElement('div');
+  el.className = 'sheet-bg';
+  el.innerHTML = `<div class="sheet" role="dialog" aria-label="Choose competition"><div class="sheet-grip"></div><h3>Competitions</h3>
+    ${list.map(l => `<a class="row pick${l === cur ? ' on' : ''}" href="#/klasemen/${l}" data-close><span class="grow"><b>${esc(E.compName(l))}</b><small>${compStatus(l)}</small></span>${l === cur ? icon('i-check', 'ok') : ''}</a>`).join('')}</div>`;
+  el.addEventListener('click', ev => { if (ev.target === el || ev.target.closest('[data-close]')) { el.classList.remove('in'); setTimeout(() => el.remove(), 180); } });
+  document.body.appendChild(el);
+  requestAnimationFrame(() => el.classList.add('in'));
+}
 
+async function renderTable(league, sub, seq, opts) {
+  if (!M) await loadMatches();
+  const comps = standComps();
+  if (!comps.includes(league)) league = dom();
+  const canTable = E.hasTable(league), canKo = E.hasKnockout(league);
+  const picker = `<button class="comp-pick" data-act="comp-sheet">${esc(E.compName(league))}${comps.length > 1 ? icon('i-down') : ''}</button>`;
+  top(`<h1>Standings</h1>`);
+  const subs = [canTable && ['table', league === dom() || !canKo ? 'Table' : 'League phase'], canKo && ['ko', koName(league)], ['scorers', 'Top scorers']].filter(Boolean);
+  view(picker + loading());
+
+  // knockout diambil dulu (kalau ada) untuk menentukan sub-tab bawaan
+  let ko = null;
+  if (canKo) {
+    const key = league;
+    try { ko = KO_CACHE[key] && !opts.fresh && Date.now() - KO_CACHE[key].t < 3 * 60000 ? KO_CACHE[key].data : await E.knockout(league, opts.fresh); KO_CACHE[key] = { t: Date.now(), data: ko }; }
+    catch { ko = { rounds: [] }; }
+    if (seq !== renderSeq) return;
+  }
+  const koActive = ko && ko.rounds.some(r => r.ties.some(t => t.games.some(g => g.date < Date.now() + 14 * 864e5)));
+  if (!subs.some(x => x[0] === sub)) sub = !canTable || koActive ? (canKo ? 'ko' : 'scorers') : 'table';
+  const head = picker + (subs.length > 1 ? seg(subs, sub, 'data-ssub') : '');
+  view(head + loading());
+
+  let body = '';
+  try {
+    if (sub === 'table') body = tableHTML(await E.standings(league, opts.fresh));
+    else if (sub === 'ko') body = koHTML(league, ko);
+    else body = scorersHTML(league, await E.leaders(league, opts.fresh).catch(() => null));
+  } catch (e) { if (seq === renderSeq) view(head + errBox(e.message)); return; }
+  if (seq !== renderSeq) return;
+  view(head + body);
+  const me = document.querySelector('.ko .tie.me');
+  if (me && sub === 'ko') me.scrollIntoView({ block: 'center' });
+}
+
+function tableHTML(groups) {
+  if (!groups.length || !groups.some(g => g.rows.length)) return `<div class="empty"><p>No table for this competition.</p></div>`;
   const zones = [];
   const table = g => `<section class="card tbl">
     ${groups.length > 1 ? `<h3 class="tbl-name">${esc(g.name)}</h3>` : ''}
@@ -485,14 +535,53 @@ async function renderTable(league, seq, opts) {
         <span class="c-p num">${r.pts}</span></div>`;
     }).join('')}
   </section>`;
-  const tables = groups.map(table).join('');
-  const legend = zones.length ? `<div class="legend">${zones.map(z => `<span><i style="background:${esc(z.color)}"></i>${esc(z.label)}</span>`).join('')}</div>` : '';
-  const scorers = lead && lead.goals.length ? `<section class="card">
-    <div class="card-h"><h2>${esc(E.compName(league))} top scorers</h2></div>
-    <div class="rows">${lead.goals.slice(0, 10).map((p, i) => `<div class="row${p.teamId === E.TEAM ? ' me' : ''}">
+  // grup klub sendiri dulu (mis. konferensi MLS)
+  const sorted = groups.slice().sort((a, b) => (b.rows.some(r => r.id === E.TEAM) ? 1 : 0) - (a.rows.some(r => r.id === E.TEAM) ? 1 : 0));
+  const tables = sorted.map(table).join('');
+  return tables + (zones.length ? `<div class="legend">${zones.map(z => `<span><i style="background:${esc(z.color)}"></i>${esc(z.label)}</span>`).join('')}</div>` : '');
+}
+
+function scorersHTML(league, lead) {
+  if (!lead || !lead.goals.length) return `<div class="empty"><p>No scorers yet.</p></div>`;
+  return `<section class="card">
+    <div class="rows">${lead.goals.slice(0, 15).map((p, i) => `<div class="row${p.teamId === E.TEAM ? ' me' : ''}">
       <span class="rk num">${i + 1}</span><span class="grow"><b>${esc(p.name)}</b><small>${esc(p.team)} · ${esc(p.apps)} apps · ${esc(p.assists || 0)} assists</small></span><b class="num big">${p.value}</b></div>`).join('')}</div>
-  </section>` : '';
-  view(head + tables + legend + scorers);
+  </section>`;
+}
+
+function koHTML(league, ko) {
+  if (!ko || !ko.rounds.length) {
+    return `<div class="empty"><p>${ko && ko.startsAt ? `${esc(ko.startsLabel || 'Knockout')} starts ${esc(day(ko.startsAt))}.` : 'No knockout matches yet.'}</p></div>`;
+  }
+  const mine = t => t.a.id === E.TEAM || t.b.id === E.TEAM;
+  const sc = v => (v == null ? '' : v);
+  const teamRow = (t, side, i) => {
+    const won = t.winner && t.winner === t[side].id, lost = t.winner && !won;
+    const agg = t.wins ? t.wins[i] : t.agg ? t.agg[i] : null;
+    const legs = t.games.map(g => {
+      const x = g.home.id === t[side].id && t[side].id ? g.home : g.away.id === t[side].id && t[side].id ? g.away : (i === 0 ? g.home : g.away);
+      return `<span class="lg num${g.state === 'in' ? ' live' : ''}">${g.state === 'pre' ? '–' : sc(x.score)}${x.pens != null && g.state === 'post' && g.home.score === g.away.score ? `<sup>${x.pens}</sup>` : ''}</span>`;
+    }).join('');
+    return `<div class="kt${won ? ' w' : ''}${lost ? ' l' : ''}">${crest(t[side], 22)}<b>${esc(t[side].name)}</b>${legs}${agg != null && t.games.length > 1 ? `<span class="ag num">${agg}</span>` : ''}</div>`;
+  };
+  const tieHTML = t => {
+    const g0 = t.games[0], last = t.games[t.games.length - 1];
+    const target = t.games.find(g => g.state === 'in') || t.games.filter(g => g.state === 'post').pop() || g0;
+    const note = t.live ? '<span class="live-dot"></span>Live'
+      : t.done ? (t.bestOf ? `Won ${Math.max(...t.wins)}–${Math.min(...t.wins)}`
+        : t.pens && (t.agg ? t.agg[0] === t.agg[1] : last.home.score === last.away.score) ? `Won ${Math.max(...t.pens)}–${Math.min(...t.pens)} on pens`
+        : t.games.length > 1 ? 'Aggregate' : 'FT')
+      : last.state === 'pre' ? (last.tbd ? esc(day(last.date)) : `${esc(day(last.date))} · ${time(last.date)}`) : '';
+    const heads = t.games.length > 1 ? `<div class="kh">${t.games.map((g, k) => `<span>${t.bestOf ? 'G' + (k + 1) : 'L' + (k + 1)}</span>`).join('')}<span class="ag">${t.bestOf ? 'W' : 'Agg'}</span></div>` : '';
+    return `<a class="tie${mine(t) ? ' me' : ''}" href="#/laga/${league}/${target.id}">${heads}${teamRow(t, 'a', 0)}${teamRow(t, 'b', 1)}${note ? `<small class="kn">${note}</small>` : ''}</a>`;
+  };
+  // babak terbaru di atas; babak yang berisi klub sendiri didahulukan di antara babak yang setingkat
+  const stage = r => r.label.replace(/^(East|West) · /, '');
+  const hasMe = r => r.ties.some(mine);
+  const order = [];
+  ko.rounds.forEach(r => { if (!order.includes(stage(r))) order.push(stage(r)); });
+  const rounds = ko.rounds.slice().sort((x, y) => order.indexOf(stage(y)) - order.indexOf(stage(x)) || hasMe(y) - hasMe(x));
+  return `<div class="ko">${rounds.map(r => `<h3 class="month">${esc(r.label)}</h3><section class="card ties">${r.ties.slice().sort((a, b) => mine(b) - mine(a)).map(tieHTML).join('')}</section>`).join('')}</div>`;
 }
 
 // ---------- Skuad: satu tabel, bisa di-sort dan difilter ----------
@@ -834,10 +923,11 @@ function downloadIcs() {
 
 // ---------- event ----------
 document.addEventListener('click', e => {
-  const t = e.target.closest('[data-tab],[data-league],[data-dtab],[data-act],[data-sqcomp],[data-sqpos],[data-sqsort],[data-pick-league]');
+  const t = e.target.closest('[data-tab],[data-league],[data-ssub],[data-dtab],[data-act],[data-sqcomp],[data-sqpos],[data-sqsort],[data-pick-league]');
   if (!t) return;
   if (t.dataset.tab) { location.replace('#/jadwal' + (t.dataset.tab === 'hasil' ? '/hasil' : '')); return; }
   if (t.dataset.league) { location.replace('#/klasemen/' + t.dataset.league); return; }
+  if (t.dataset.ssub) { const { a } = route(); location.replace(`#/klasemen/${a || dom()}/${t.dataset.ssub}`); return; }
   if (t.dataset.sqcomp) { sqState.comp = t.dataset.sqcomp; saveSq(); drawSquad(); return; }
   if (t.dataset.sqpos) { sqState.pos = t.dataset.sqpos; saveSq(); drawSquad(); return; }
   if (t.dataset.sqsort) {
@@ -870,6 +960,7 @@ document.addEventListener('click', e => {
     notifOn(prefs).catch(() => snack('Could not save, try again'));
     return;
   }
+  if (act === 'comp-sheet') { openCompSheet(route().a || dom()); return; }
   if (act === 'watch') { e.preventDefault(); window.open(getWatch(), '_blank', 'noopener'); return; }
   if (act === 'set-watch') {
     const v = prompt('Link to open when a match is on (e.g. https://www.vidio.com/live). Leave empty to remove.', getWatch());
