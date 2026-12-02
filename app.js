@@ -2,7 +2,7 @@ import * as E from './espn.js';
 import { drawCard, shareBlob } from './share.js';
 import { tx, LANG, LANG_PREF, LOCALE, setLang } from './i18n.js';
 
-const VERSION = '2.8.0';
+const VERSION = '2.8.1';
 const BARCA_ICS = 'https://khairuddin-n.github.io/matchday/barca.ics';
 // Donasi (rilis 3). Kosong = placeholder "Coming soon". Isi dengan link halaman Saweria/Trakteer.
 const DONATE = { url: '', via: 'Saweria' };
@@ -66,6 +66,7 @@ function loadClub() {
   return null;
 }
 let club = loadClub();
+try { localStorage.removeItem('md_seen'); } catch { /* abaikan */ }
 const recentClubs = () => { try { return JSON.parse(localStorage.getItem(RECENT_KEY)) || []; } catch { return []; } };
 
 // warna klub → variabel CSS (terang & gelap), dijaga supaya teks putih tetap terbaca
@@ -943,12 +944,6 @@ async function shareCard() {
 }
 
 // ---------- Explore: liga & klub lain ----------
-// riwayat klub/kompetisi yang dibuka (untuk Explore)
-const SEEN_KEY = 'md_seen';
-const seenList = () => { try { return JSON.parse(localStorage.getItem(SEEN_KEY)) || []; } catch { return []; } };
-function markSeen(x) {
-  try { localStorage.setItem(SEEN_KEY, JSON.stringify([x, ...seenList().filter(y => !(y.t === x.t && y.id === x.id))].slice(0, 12))); } catch { /* abaikan */ }
-}
 const compHref = l => `#/liga/${l}`;
 const teamHref = (league, t) => (!t.id || t.id === E.TEAM ? '#/' : `#/tim/${league}/${t.id}`);
 const CONT_LIST = ['uefa.champions', 'uefa.europa', 'uefa.europa.conf', 'afc.champions', 'afc.cup', 'concacaf.champions', 'conmebol.libertadores', 'conmebol.sudamericana'];
@@ -962,13 +957,10 @@ async function renderExplore() {
   if (!M) { view(loading()); await loadMatches(); }   // untuk daftar kompetisi klub sendiri
   const row = (href, title, sub, logo) => `<a class="row pick" href="${href}">${logo || ''}<span class="grow"><b>${esc(title)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</span>${icon('i-right', 'chev')}</a>`;
   const cups = E.LEAGUES.flatMap(l => l.cups.map(c => [c, tx(l.country)]));
-  const seen = seenList();
   const mine = standComps();
-  const chip = x => `<a class="rc" href="${x.t === 'team' ? `#/tim/${x.league}/${x.id}` : compHref(x.id)}" title="${esc(x.name)}">${x.t === 'team' ? crest(x, 36) : `<span class="crest ph comp" style="width:36px;height:36px">${esc(E.compShort(x.id).slice(0, 4))}</span>`}<span>${esc(x.short || x.name)}</span></a>`;
   view(`<label class="sfield x">${icon('i-search')}<input id="xq" type="search" placeholder="${tx('Search clubs or competitions')}" aria-label="${tx('Search clubs or competitions')}" autocomplete="off"></label>
     <div id="xres"></div>
     <div id="xlists">
-      ${seen.length ? `<h3 class="month">${tx('Recently viewed')}</h3><div class="recent">${seen.map(chip).join('')}</div>` : ''}
       <h3 class="month">${tx('{0} competitions', esc(short()))}</h3>
       <section class="card list">${mine.map(l => row(compHref(l), E.compName(l), l === dom() ? tx('League') : E.hasTable(l) && !E.isDomestic(l) ? tx('Continental') : tx('Cup'))).join('')}</section>
       ${REGIONS.map(([g, ids]) => `<h3 class="month">${tx('Leagues')}: ${tx(g)}</h3>
@@ -1017,7 +1009,6 @@ function fixRow(m) {
 
 async function renderLeague(league, sub, ymd, seq, opts) {
   const name = E.compName(league) || league;
-  markSeen({ t: 'comp', id: league, name, short: E.compShort(league) });
   top(`${backBtn()}<h1 class="sm">${esc(name)}</h1>`);
   const subs = [['matches', tx('Matches')], E.hasTable(league) && ['table', tx('Table')], koAvail(league) && ['ko', koLabel(league)], ['scorers', tx('Scorers')]].filter(Boolean);
   if (!subs.some(x => x[0] === sub)) sub = E.hasTable(league) ? 'table' : koAvail(league) ? 'ko' : 'matches';
@@ -1075,7 +1066,6 @@ async function renderTeam(league, id, sub, seq, opts) {
   const info = { name: me2.name, full: me2.full, abbr: me2.abbr, logo: me2.logo, ...Object.fromEntries(Object.entries(page.info || {}).filter(([, v]) => v)) };
   const t = { id: String(id), name: info.name || tx('Club'), full: info.full || info.name || '', abbr: info.abbr || '', logo: info.logo || '' };
   top(`${backBtn()}<h1 class="sm">${esc(t.full || t.name)}</h1>`);
-  markSeen({ t: 'team', id: t.id, league: dom, name: t.full || t.name, short: t.name, abbr: t.abbr, logo: t.logo });
   const now2 = Date.now();
   const nextM = list.find(m => m.state === 'in') || list.find(m => m.state === 'pre' && m.date > now2 - 3 * 3600000);
   const played = list.filter(m => m.state === 'post').sort((a, b) => b.date - a.date);
