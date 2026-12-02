@@ -5,7 +5,20 @@ import { sendPush } from './webpush.js';
 const HOSTS = ['https://site.api.espn.com', 'https://site.web.api.espn.com'];
 const ESPN_PATH = '/apis/site/v2/sports/soccer';
 const HEADERS = { 'User-Agent': 'matchday-push/1.0 (+https://github.com/khairuddin-n/matchday)', Accept: 'application/json' };
-const DEFAULT_PREFS = { reminder: true, lineup: true, kickoff: true, goals: true, ht: false, ft: true };
+const DEFAULT_PREFS = { reminder: true, lineup: true, kickoff: true, goals: true, red: true, penmiss: true, var: true, ht: false, ft: true,
+  quiet: false, qFrom: 0, qTo: 6, tz: 'Asia/Jakarta', lang: 'en' };
+// teks notifikasi per bahasa pengguna
+const TXT = {
+  en: { ko: m => `Kick-off in ${m} min`, kickoff: 'Kick-off', goal: s => `GOAL! ${s}`, scores: t => `${t} score`, dis: s => `Goal disallowed · ${s}`, corr: 'Score corrected',
+    ht: 'Half-time', ft: 'Full time', red: t => `Red card · ${t}`, pm: t => `Penalty missed · ${t}`, lu: (t, f) => `${t} line-up${f ? ' (' + f + ')' : ''}`, test: n => `Notifications for ${n} are on ✅` },
+  id: { ko: m => `Kick-off ${m} menit lagi`, kickoff: 'Kick-off', goal: s => `GOL! ${s}`, scores: t => `${t} mencetak gol`, dis: s => `Gol dianulir · ${s}`, corr: 'Skor dikoreksi',
+    ht: 'Turun minum', ft: 'Laga selesai', red: t => `Kartu merah · ${t}`, pm: t => `Penalti gagal · ${t}`, lu: (t, f) => `Line-up ${t}${f ? ' (' + f + ')' : ''}`, test: n => `Notifikasi untuk ${n} sudah aktif ✅` }
+};
+const L = p => TXT[p && p.lang === 'id' ? 'id' : 'en'];
+// jam lokal pelanggan untuk jam tenang
+const hourIn = (tz, t) => { try { return Number(new Intl.DateTimeFormat('en-GB', { hour: '2-digit', hourCycle: 'h23', timeZone: tz }).format(t)); } catch { return new Date(t).getUTCHours() + 7; } };
+const inQuiet = (p, t) => { if (!p.quiet) return false; const h = hourIn(p.tz, t) % 24, a = Number(p.qFrom) || 0, b = Number(p.qTo) || 0; return a <= b ? h >= a && h < b : h >= a || h < b; };
+const teamsOf = s => String(s.team || '').split(',').filter(Boolean);
 const COMP_RE = /^[a-z0-9_.]{2,40}$/;
 
 // ---------- HTTP ----------
@@ -26,8 +39,9 @@ export default {
         const b = await req.json();
         const s = b.subscription || {};
         if (!/^https:\/\//.test(s.endpoint || '') || !s.keys || !s.keys.p256dh || !s.keys.auth) return json({ error: 'bad subscription' }, 400);
-        const team = String(b.team || ''), comps = (b.comps || []).filter(c => COMP_RE.test(c)).slice(0, 12);
-        if (!/^\d{1,8}$/.test(team) || !comps.length) return json({ error: 'bad team' }, 400);
+        // team: satu id atau beberapa (klub utama dulu), dipisah koma
+        const team = String(b.team || '').split(',').filter(x => /^\d{1,8}$/.test(x)).slice(0, 6).join(','), comps = (b.comps || []).filter(c => COMP_RE.test(c)).slice(0, 24);
+        if (!team || !comps.length) return json({ error: 'bad team' }, 400);
         const prefs = { ...DEFAULT_PREFS, ...(b.prefs || {}) };
         await env.DB.prepare(`INSERT INTO subs (endpoint, sub, team, comps, prefs, name, created) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
           ON CONFLICT(endpoint) DO UPDATE SET sub = ?2, team = ?3, comps = ?4, prefs = ?5, name = ?6`)
@@ -60,9 +74,9 @@ export default {
 
       if (url.pathname === '/test' && req.method === 'POST') {
         const b = await req.json();
-        const row = await env.DB.prepare('SELECT sub, name FROM subs WHERE endpoint = ?1').bind(String(b.endpoint || '')).first();
+        const row = await env.DB.prepare('SELECT sub, name, prefs FROM subs WHERE endpoint = ?1').bind(String(b.endpoint || '')).first();
         if (!row) return json({ error: 'not subscribed' }, 404);
-        const st = await sendPush(JSON.parse(row.sub), { title: 'Matchday', body: `Notifications for ${row.name || 'your club'} are on ✅`, tag: 'test', url: './#/' }, env, 600);
+        const st = await sendPush(JSON.parse(row.sub), { title: 'Matchday', body: L(JSON.parse(row.prefs || '{}')).test(row.name || 'your club'), tag: 'test', url: './#/' }, env, 600);
         return json({ status: st });
       }
 
@@ -105,7 +119,7 @@ export default {
         }
         return json(out);
       }
-      return json({ ok: true, service: 'matchday-push', version: '1.3.0' });
+      return json({ ok: true, service: 'matchday-push', version: '1.4.0' });
     } catch (e) {
       return json({ error: String(e && e.message || e) }, 500);
     }
@@ -144,7 +158,10 @@ function norm(e, comp) {
     tbd: e.timeValid === false || /TBD/i.test((st.type || {}).shortDetail || ''),
     state: (st.type || {}).state || 'pre', status: (st.type || {}).name || '', clock: st.displayClock || '',
     home: side(cs.find(x => x.homeAway === 'home') || cs[0]), away: side(cs.find(x => x.homeAway === 'away') || cs[1]),
-    venue: (c.venue && c.venue.fullName) || '', compName: (e.league && e.league.name) || ''
+    venue: (c.venue && c.venue.fullName) || '', compName: (e.league && e.league.name) || '',
+    // kejadian dari scoreboard (tanpa permintaan tambahan): kartu merah, penalti gagal, pencetak gol
+    det: (c.details || []).map(d => ({ text: (d.type && d.type.text) || '', team: String((d.team && d.team.id) || ''), min: (d.clock && d.clock.displayValue) || '',
+      who: ((d.athletesInvolved || [])[0] || {}).displayName || '', red: !!d.redCard, goal: !!d.scoringPlay && !d.shootout, shootout: !!d.shootout }))
   };
 }
 const ymd = t => new Date(t).toISOString().slice(0, 10).replace(/-/g, '');
@@ -153,7 +170,7 @@ const ymd = t => new Date(t).toISOString().slice(0, 10).replace(/-/g, '');
 async function tick(env) {
   const { results: subs } = await env.DB.prepare('SELECT endpoint, sub, team, comps, prefs FROM subs').all();
   if (!subs.length) return;
-  const teams = new Set(subs.map(s => s.team));
+  const teams = new Set(subs.flatMap(teamsOf));
   const comps = [...new Set(subs.flatMap(s => s.comps.split(',')))].slice(0, 30);
   const now = Date.now();
   // ESPN: scoreboard hanya menerima SATU tanggal (rentang ditolak 400), dan tanggalnya waktu AS timur.
@@ -205,33 +222,39 @@ async function tick(env) {
   const sends = [];
   for (const m of watch) {
     const p = prev[m.id];
-    const cur = { state: m.state, status: m.status, h: m.home.score, a: m.away.score, rem: p ? p.rem : false, lu: p ? p.lu : false };
+    const reds = m.det.filter(d => d.red), pms = m.det.filter(d => /penalty - (missed|saved)/i.test(d.text) && !d.shootout);
+    const cur = { state: m.state, status: m.status, h: m.home.score, a: m.away.score, rem: p ? p.rem : false, lu: p ? p.lu : false, rc: reds.length, pm: pms.length };
     const msgs = [];
     const score = `${m.home.name} ${m.home.score ?? 0}–${m.away.score ?? 0} ${m.away.name}`;
     const vs = `${m.home.name} vs ${m.away.name}`;
+    const nameOf = id => (id === m.home.id ? m.home.name : id === m.away.id ? m.away.name : '');
+    // pesan berupa fungsi bahasa: t = kamus TXT pelanggan
     const url = `./#/laga/${m.comp}/${m.id}`;
 
     if (m.state === 'pre' && !cur.rem && m.date - now <= 60 * 60000 && m.date > now) {
       cur.rem = true;
       const mins = Math.max(1, Math.round((m.date - now) / 60000));
-      msgs.push({ kind: 'reminder', title: vs, body: `Kick-off in ${mins} min${m.venue ? ' · ' + m.venue : ''}` });
+      msgs.push({ kind: 'reminder', title: () => vs, body: t => `${t.ko(mins)}${m.venue ? ' · ' + m.venue : ''}` });
     }
     if (m.state === 'pre' && !cur.lu && m.date - now <= 75 * 60000) {
       const lu = await lineupText(m).catch(() => null);
-      if (lu) { cur.lu = true; msgs.push(...lu.map(x => ({ kind: 'lineup', ...x }))); }
+      if (lu) { cur.lu = true; msgs.push(...lu.map(x => ({ kind: 'lineup', team: x.team, title: t => t.lu(x.name, x.formation), body: () => x.body }))); }
     }
     if (p) {
-      if (p.state === 'pre' && m.state === 'in') msgs.push({ kind: 'kickoff', title: 'Kick-off', body: vs });
+      if (p.state === 'pre' && m.state === 'in') msgs.push({ kind: 'kickoff', title: t => t.kickoff, body: () => vs });
       const goalChange = m.home.score != null && (m.home.score !== p.h || m.away.score !== p.a) && p.h != null && m.state !== 'pre';
       if (goalChange && (m.home.score > p.h || m.away.score > p.a)) {
-        const who = await lastGoal(m).catch(() => '');
+        const g = m.det.filter(d => d.goal).pop();
+        const who = g && g.who ? `${g.who} ${g.min}${/penalty/i.test(g.text) ? ' (P)' : /own goal/i.test(g.text) ? ' (OG)' : ''}` : await lastGoal(m).catch(() => '');
         const scorerSide = m.home.score > p.h ? 'home' : 'away';
-        msgs.push({ kind: 'goals', title: `GOAL! ${score}`, body: who || `${m[scorerSide].name} score`, side: scorerSide });
+        msgs.push({ kind: 'goals', title: t => t.goal(score), body: t => who || t.scores(m[scorerSide].name), side: scorerSide });
       } else if (goalChange) {
-        msgs.push({ kind: 'goals', title: `Goal disallowed · ${score}`, body: 'Score corrected' });
+        msgs.push({ kind: 'var', title: t => t.dis(score), body: t => t.corr });
       }
-      if (/HALFTIME/.test(m.status) && !/HALFTIME/.test(p.status || '')) msgs.push({ kind: 'ht', title: 'Half-time', body: score });
-      if (m.state === 'post' && p.state !== 'post') msgs.push({ kind: 'ft', title: 'Full time', body: score });
+      if ((p.rc ?? 0) < reds.length) reds.slice(p.rc ?? 0).forEach(d => msgs.push({ kind: 'red', title: t => t.red(nameOf(d.team)), body: () => `${d.who} ${d.min} · ${score}` }));
+      if ((p.pm ?? 0) < pms.length) pms.slice(p.pm ?? 0).forEach(d => msgs.push({ kind: 'penmiss', title: t => t.pm(nameOf(d.team)), body: () => `${d.who} ${d.min} · ${score}` }));
+      if (/HALFTIME/.test(m.status) && !/HALFTIME/.test(p.status || '')) msgs.push({ kind: 'ht', title: t => t.ht, body: () => score });
+      if (m.state === 'post' && p.state !== 'post') msgs.push({ kind: 'ft', title: t => t.ft, body: () => score });
     } else if (m.state === 'in' || m.state === 'post') {
       // pertama kali terlihat sudah jalan: simpan saja, jangan banjiri notifikasi
     }
@@ -243,13 +266,16 @@ async function tick(env) {
     }
     if (!msgs.length) continue;
     for (const s of subs) {
-      if (s.team !== m.home.id && s.team !== m.away.id) continue;
+      const ts = teamsOf(s);
+      if (!ts.includes(m.home.id) && !ts.includes(m.away.id)) continue;
       const prefs = { ...DEFAULT_PREFS, ...JSON.parse(s.prefs || '{}') };
+      const t = L(prefs), quiet = inQuiet(prefs, now);
       for (const msg of msgs) {
         if (!prefs[msg.kind]) continue;
-        if (msg.team && msg.team !== s.team) continue;
+        if (msg.team && !ts.includes(msg.team)) continue;
         const sub = JSON.parse(s.sub);
-        sends.push(sendPush(sub, { title: msg.title, body: msg.body, tag: `${m.id}-${msg.kind}`, url }, env)
+        // jam tenang: tetap dikirim tapi tanpa bunyi, kecuali gol
+        sends.push(sendPush(sub, { title: msg.title(t), body: msg.body(t), tag: `${m.id}-${msg.kind}${msg.kind === 'red' || msg.kind === 'penmiss' ? '-' + now : ''}`, url, silent: quiet && msg.kind !== 'goals' }, env)
           .then(st => { if (st === 404 || st === 410) return env.DB.prepare('DELETE FROM subs WHERE endpoint = ?1').bind(s.endpoint).run(); })
           .catch(() => {}));
       }
@@ -281,7 +307,7 @@ async function lineupText(m) {
     const tid = String((r.team && r.team.id) || '');
     const name = tid === m.home.id ? m.home.name : m.away.name;
     const names = xi.map(p => (p.athlete && (p.athlete.lastName || p.athlete.shortName || p.athlete.displayName)) || '').filter(Boolean);
-    out.push({ team: tid, title: `${name} line-up${r.formation ? ' (' + r.formation + ')' : ''}`, body: names.join(', ') });
+    out.push({ team: tid, name, formation: r.formation || '', body: names.join(', ') });
   }
   return out.length ? out : null;
 }

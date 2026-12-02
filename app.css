@@ -669,3 +669,26 @@ button.selbox { text-align: left; }
 .fb-note { margin: 2px 0 6px; font-size: 0.8125rem; color: var(--muted); }
 .fb-err { margin: 0; font-size: 0.875rem; font-weight: 600; color: var(--loss); }
 .fb .btn[disabled] { opacity: .6; }
+.h2h-sum { margin: -2px 0 6px; font-size: 0.875rem; color: var(--muted); }
+.abs { flex: none; font-size: 0.8125rem; font-weight: 700; color: var(--loss); }
+
+/* v2.10: halaman pemain */
+.ph { display: flex; align-items: center; gap: 16px; margin: 16px 0 12px; }
+.ph-no { flex: none; min-width: 64px; font-family: var(--display); font-weight: 900; font-size: 4rem; line-height: .9; color: var(--brand-text); text-align: center; }
+.ph h2 { margin: 0; font-family: var(--display); font-weight: 900; font-size: 2rem; line-height: 1; }
+.ph-team { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; margin-top: 4px; font-weight: 650; color: var(--muted); }
+.ph-inj { display: block; font-style: normal; font-weight: 700; color: var(--loss); font-size: 0.875rem; }
+.facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 12px 8px; padding: 14px 16px; }
+.facts small { display: block; font-size: 0.75rem; font-weight: 600; color: var(--muted); }
+.facts b { font-size: 0.9375rem; }
+a.sp, a.lp, a.pl { color: inherit; text-decoration: none; }
+a.lp { display: flex; }
+.share-b { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; margin-top: 14px; }
+.share-b .i { width: 18px; height: 18px; }
+.card-h .icon-btn.sm { width: 40px; height: 40px; margin-left: 4px; }
+/* v2.10 */
+.prefs .pref { flex-wrap: wrap; padding: 6px 0; }
+.prefs .pref > span { flex: 1 1 90px; }
+.row .icon-btn.sm { box-shadow: none; background: transparent; color: var(--muted); width: 44px; height: 44px; }
+.row > .i:first-child { color: var(--muted); }
+.sub-row { padding-left: 16px; }

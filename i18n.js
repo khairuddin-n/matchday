@@ -123,6 +123,19 @@ const ID = {
   'Send': 'Kirim', 'Sending…': 'Mengirim…', 'Write a few words first.': 'Tulis pesannya dulu.', 'Too many messages from this network. Try again in an hour.': 'Terlalu banyak pesan dari jaringan ini. Coba lagi satu jam lagi.',
   'Feedback could not be sent. Try again.': 'Masukan gagal terkirim. Coba lagi.', 'Thanks, your feedback was sent': 'Terima kasih, masukanmu terkirim',
   'Feedback & support': 'Masukan & dukungan',
+  'Time zone': 'Zona waktu',
+  'Last meetings': 'Pertemuan terakhir', '{0}: {1} wins, {2} draws, {3} losses': '{0}: {1} menang, {2} seri, {3} kalah', 'Unavailable': 'Absen', 'Out': 'Absen',
+  'Player': 'Pemain', 'Position': 'Posisi', 'Age': 'Usia', 'Nationality': 'Kewarganegaraan', 'Height': 'Tinggi', 'Weight': 'Berat',
+  'Starts (sub)': 'Starter (cadangan)', 'Shots': 'Tembakan', 'On target': 'Tepat sasaran', 'Saves': 'Penyelamatan', 'Conceded': 'Kebobolan',
+  'Clean sheets': 'Nirbobol', 'Yellow cards': 'Kartu kuning', 'Red cards': 'Kartu merah', 'Fouls': 'Pelanggaran', 'This season': 'Musim ini', 'By competition': 'Per kompetisi',
+  'Assists': 'Assist',
+  'Share table': 'Bagikan klasemen', 'Share line-up': 'Bagikan line-up', 'vs {0}': 'lawan {0}', 'at {0}': 'tandang ke {0}',
+  'Missed penalties': 'Penalti gagal', 'Disallowed goals': 'Gol dianulir', 'When a goal is cancelled': 'Saat gol dibatalkan', 'Red cards': 'Kartu merah',
+  'Quiet hours': 'Jam tenang', 'No sound {0}–{1}, except goals': 'Tanpa bunyi {0}–{1}, kecuali gol', 'Quiet hours time': 'Waktu jam tenang',
+  'Quiet hours start': 'Jam tenang mulai', 'Quiet hours end': 'Jam tenang selesai',
+  'Also following': 'Klub lain yang diikuti', 'Stop following {0}': 'Berhenti mengikuti {0}', 'Follow another club': 'Ikuti klub lain',
+  'Get its notifications and see its fixtures': 'Dapat notifikasinya dan lihat jadwalnya', 'You will get its notifications and see its fixtures. Your main club stays the same.': 'Kamu akan dapat notifikasi dan melihat jadwalnya. Klub utamamu tetap sama.',
+  'Follow {0}': 'Ikuti {0}', 'Also following {0}': 'Sekarang juga mengikuti {0}', 'Save fixtures to calendar (.ics)': 'Simpan jadwal ke kalender (.ics)',
   'Permission denied': 'Izin ditolak'
 };
 

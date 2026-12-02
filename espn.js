@@ -5,6 +5,7 @@
 // browser (anti-pelacak), site.web.api.espn.com tidak.
 const HOSTS = ['https://site.web.api.espn.com', 'https://site.api.espn.com'];
 let hostIdx = 0;
+export let netAt = 0;   // kapan terakhir data diambil dari jaringan
 const BASE = '/apis/site/v2/sports/soccer';
 const BASE2 = '/apis/v2/sports/soccer';
 const hex = c => (/^[0-9a-f]{6}$/i.test(c || '') ? c.toLowerCase() : '');
@@ -98,7 +99,7 @@ async function get(path, maxAge = 0) {
     const i = (hostIdx + k) % HOSTS.length;
     try {
       const data = await fetchJson(HOSTS[i] + path);
-      hostIdx = i;
+      hostIdx = i; netAt = Date.now();
       cachePut(path, data);
       return data;
     } catch (e) { err = e; }
@@ -153,8 +154,9 @@ export function normEvent(e, league, tid = TEAM) {
 }
 
 // ---------- jadwal & hasil semua kompetisi ----------
-export async function matches(fresh) {
-  const age = fresh ? 0 : 5 * 60 * 1000;
+// stale: pakai data tersimpan berapa pun umurnya (tampil instan), lalu app memperbarui di belakang
+export async function matches(fresh, stale) {
+  const age = fresh ? 0 : stale ? Infinity : 5 * 60 * 1000;
   const jobs = [];
   Object.keys(COMPS).forEach(l => {
     jobs.push(get(`${BASE}/${l}/teams/${TEAM}/schedule?fixture=true`, age).then(d => [l, d]).catch(() => [l, null]));
@@ -214,6 +216,7 @@ export async function summary(league, id, fresh) {
       const st = Object.fromEntries((p.stats || []).map(x => [x.name, Number(x.value ?? x.displayValue) || 0]));
       const subAt = ((p.plays || []).find(x => x.substitution) || {}).clock;
       return {
+        id: String((p.athlete && p.athlete.id) || ''),
         name: (p.athlete && (p.athlete.displayName || p.athlete.fullName)) || '',
         short: (p.athlete && (p.athlete.lastName || p.athlete.shortName || p.athlete.displayName)) || '',
         num: p.jersey || '', pos: (p.position && p.position.abbreviation) || '',
@@ -576,6 +579,53 @@ export async function rosterOf(league, id, fresh) {
       apps: Number(cats.appearances) || 0, goals: Number(cats.totalGoals) || 0, assists: Number(cats.goalAssists) || 0,
       injured: (a.injuries || []).length > 0
     };
+  });
+}
+
+/** Pertemuan terakhir dua tim (sampai 6 musim ke belakang) di kompetisi yang diberikan.
+ *  Jadwal musim lalu besar, jadi hanya hasil ringkasnya yang disimpan (3 hari). */
+export async function h2h(comps, aId, bId) {
+  const key = LS + `h2h:${aId}:${bId}:${comps.join(',')}`;
+  try { const c = JSON.parse(localStorage.getItem(key)); if (c && Date.now() - c.t < 3 * 864e5) return c.data; } catch { /* abaikan */ }
+  const y = new Date().getUTCFullYear();
+  const years = [0, 1, 2, 3, 4, 5].map(k => y - k);
+  const lists = await Promise.all(comps.flatMap(l => years.map(yr =>
+    getMem(`${BASE}/${l}/teams/${aId}/schedule?season=${yr}`, 864e5).then(d => (d.events || []).map(e => normEvent(e, l, aId))).catch(() => []))));
+  const seen = new Set();
+  const data = lists.flat().filter(m => m.state === 'post' && (m.home.id === String(bId) || m.away.id === String(bId)) && !seen.has(m.id) && seen.add(m.id))
+    .sort((a, b) => b.date - a.date).slice(0, 10)
+    .map(m => ({ id: m.id, league: m.league, date: m.date, comp: m.comp, result: m.result,
+      home: { id: m.home.id, name: m.home.name, score: m.home.score }, away: { id: m.away.id, name: m.away.name, score: m.away.score } }));
+  try { localStorage.setItem(key, JSON.stringify({ t: Date.now(), data })); } catch { /* penuh: abaikan */ }
+  return data;
+}
+
+/** Profil & statistik musim seorang pemain. */
+export async function athlete(id) {
+  const d = await get(`/apis/common/v3/sports/soccer/athletes/${id}`, 6 * 3600 * 1000);
+  const a = d.athlete || d;
+  const t = a.team || {};
+  const ss = d.statsSummary || a.statsSummary || {};
+  const inch = Number(a.height) || 0, lbs = Number(a.weight) || 0;
+  return {
+    id: String(a.id || id), name: a.displayName || a.fullName || '', num: a.jersey || '',
+    pos: (a.position && (a.position.abbreviation || a.position.name)) || '', posName: (a.position && a.position.displayName) || '',
+    age: a.age || '', dob: a.displayDOB || '', nat: a.citizenship || (a.flag && a.flag.alt) || '', flag: (a.flag && a.flag.href) || '',
+    cm: inch ? Math.round(inch * 2.54) : 0, kg: lbs ? Math.round(lbs * 0.4536) : 0,
+    team: t.id ? { id: String(t.id), name: t.displayName || t.name || '', logo: logoOf(t), abbr: t.abbreviation || '' } : null,
+    statsTitle: ss.displayName || '',
+    stats: (ss.statistics || []).map(x => ({ name: x.name, label: x.displayName || x.shortDisplayName || x.name, value: x.displayValue ?? String(x.value ?? '') })),
+    injured: (a.injuries || []).length > 0
+  };
+}
+
+/** Pemain yang tercatat cedera/absen di daftar skuad ESPN. */
+export async function absences(league, teamId) {
+  const d = await get(`${BASE}/${league}/teams/${teamId}/roster`, 6 * 3600 * 1000);
+  return (d.athletes || []).filter(a => (a.injuries || []).length).map(a => {
+    const j = a.injuries[0] || {};
+    return { name: a.displayName || '', pos: (a.position && a.position.abbreviation) || '', status: j.status || (j.type && j.type.description) || '',
+      detail: (j.details && (j.details.type || j.details.detail)) || j.longComment || j.shortComment || '' };
   });
 }
 
