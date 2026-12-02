@@ -398,3 +398,21 @@ button.row { width: 100%; text-align: left; }
 .sheet .row { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 0; }
 .sheet .row .grow { display: flex; flex-direction: column; min-width: 0; }
 .sheet .row .ok { width: 20px; height: 20px; flex: none; }
+
+/* ---------- bagan knockout ---------- */
+.bracket { overflow-x: auto; margin: 6px -16px 8px; padding: 4px 16px 12px; -webkit-overflow-scrolling: touch; scrollbar-width: thin; }
+.bk { position: relative; }
+.bk svg { position: absolute; left: 0; top: 0; overflow: visible; }
+.bk path { fill: none; stroke: var(--line); stroke-width: 2; stroke-linejoin: round; }
+.bk path.hot { stroke: var(--brand); }
+.bh { position: absolute; top: 0; width: 156px; font-size: 11.5px; font-weight: 750; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bt { position: absolute; width: 156px; height: 66px; display: flex; flex-direction: column; justify-content: center; gap: 1px; padding: 6px 10px; background: var(--surface); border-radius: 12px; box-shadow: var(--shadow); color: inherit; }
+.bt.me { outline: 2px solid var(--brand); }
+.bt.live { outline: 2px solid var(--loss); }
+.br { display: flex; align-items: center; gap: 7px; min-height: 20px; font-size: 13px; }
+.br b { flex: 1; min-width: 0; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.br i { font-style: normal; font-weight: 800; min-width: 14px; text-align: right; }
+.br.w b, .br.w i { font-weight: 800; color: var(--text); }
+.br.l b, .br.l i { color: var(--muted); font-weight: 550; }
+.bt small { font-size: 10.5px; color: var(--muted); font-weight: 650; line-height: 1.1; margin-left: 25px; display: flex; align-items: center; gap: 4px; }
+.live-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--loss); display: inline-block; }

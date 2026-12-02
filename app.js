@@ -1,7 +1,7 @@
 import * as E from './espn.js';
 import { drawCard, shareBlob } from './share.js';
 
-const VERSION = '2.2.0';
+const VERSION = '2.3.0';
 const BARCA_ICS = 'https://khairuddin-n.github.io/matchday/barca.ics';
 // Alamat Cloudflare Worker, ditulis otomatis ke push.json oleh workflow deploy.
 // Kosong = notifikasi & kalender live untuk klub lain nonaktif.
@@ -514,8 +514,12 @@ async function renderTable(league, sub, seq, opts) {
   } catch (e) { if (seq === renderSeq) view(head + errBox(e.message)); return; }
   if (seq !== renderSeq) return;
   view(head + body);
-  const me = document.querySelector('.ko .tie.me');
-  if (me && sub === 'ko') me.scrollIntoView({ block: 'center' });
+  // bagan: geser ke babak terbaru yang memuat klub sendiri (atau babak terakhir)
+  const br = document.querySelector('.bracket');
+  if (br) {
+    const me = [...br.querySelectorAll('.bt.me')].pop() || [...br.querySelectorAll('.bt')].pop();
+    if (me) br.scrollLeft = Math.max(0, me.offsetLeft - (br.clientWidth - me.offsetWidth) / 2);
+  }
 }
 
 function tableHTML(groups) {
@@ -549,7 +553,84 @@ function scorersHTML(league, lead) {
   </section>`;
 }
 
+// ---------- bagan knockout ----------
+// ESPN tidak memberi hubungan antar babak, jadi disimpulkan: pasangan di babak berikutnya yang memuat
+// pemenang (atau salah satu tim) sebuah pasangan = induknya. Tata letak pohon: daun berurutan,
+// induk di tengah anak-anaknya. Babak dengan > 16 pasangan (babak awal piala) ditampilkan sebagai daftar.
+const BW = 156, BH = 66, GX = 34, GY = 12, HEAD = 30;
 function koHTML(league, ko) {
+  if (!ko || !ko.rounds.length) return koListHTML(league, ko);
+  const mine = t => t.a.id === E.TEAM || t.b.id === E.TEAM;
+  // kolom = tahap (East/West MLS digabung per tahap), urut waktu
+  const stageOf = r => r.label.replace(/^(East|West) · /, '');
+  const stages = [];
+  ko.rounds.slice().sort((a, b) => a.start - b.start).forEach(r => { if (!stages.includes(stageOf(r))) stages.push(stageOf(r)); });
+  const cols = stages.map(st => ko.rounds.filter(r => stageOf(r) === st).flatMap(r => r.ties));
+  let first = cols.findIndex(c => c.length <= 16);
+  if (first < 0) first = cols.length - 1;
+  const early = ko.rounds.filter(r => stages.indexOf(stageOf(r)) < first);
+  const bcols = cols.slice(first);
+  if (bcols.length < 2 && !early.length) return koListHTML(league, ko);   // satu babak saja: daftar lebih jelas
+
+  // induk: tiap pasangan di kolom c dicari anaknya di kolom c-1
+  const ids = t => [t.a.id, t.b.id].filter(Boolean);
+  const kids = new Map(), hasParent = new Set();
+  for (let c = 1; c < bcols.length; c++) {
+    bcols[c].forEach(p => {
+      const want = ids(p);
+      const ch = bcols[c - 1].filter(t => !hasParent.has(t) && (t.winner ? want.includes(t.winner) : ids(t).some(i => want.includes(i))));
+      ch.slice(0, 2).forEach(t => hasParent.add(t));
+      kids.set(p, ch.slice(0, 2));
+    });
+  }
+  // akar: dari kolom terakhir ke awal, pasangan yang tidak punya induk; pohon klub sendiri dulu
+  const roots = [];
+  for (let c = bcols.length - 1; c >= 0; c--) bcols[c].forEach(t => { if (!hasParent.has(t)) roots.push([t, c]); });
+  const inTree = t => mine(t) || (kids.get(t) || []).some(inTree);
+  roots.sort((x, y) => inTree(y[0]) - inTree(x[0]));
+  const pos = new Map();
+  let slot = 0;
+  const place = (t, c) => {
+    const ch = (kids.get(t) || []).slice().sort((a, b) => a.games[0].date - b.games[0].date);
+    let y;
+    if (!ch.length) y = slot++;
+    else { const ys = ch.map(k => place(k, c - 1)); y = ys.reduce((a, b) => a + b, 0) / ys.length; }
+    pos.set(t, { c, y });
+    return y;
+  };
+  roots.forEach(([t, c], i) => { if (i) slot += 0.35; place(t, c); });
+
+  const unit = BH + GY;
+  const W = bcols.length * BW + (bcols.length - 1) * GX, H = HEAD + Math.max(1, slot) * unit;
+  const X = c => c * (BW + GX), Y = y => HEAD + y * unit;
+  let lines = '';
+  kids.forEach((ch, p) => ch.forEach(k => {
+    const a = pos.get(k), b = pos.get(p); if (!a || !b) return;
+    const x1 = X(a.c) + BW, y1 = Y(a.y) + BH / 2, x2 = X(b.c), y2 = Y(b.y) + BH / 2, xm = x1 + GX / 2;
+    const hot = k.winner && k.winner === E.TEAM;
+    lines += `<path d="M${x1} ${y1}H${xm}V${y2}H${x2}"${hot ? ' class="hot"' : ''}/>`;
+  }));
+  const val = (t, i) => (t.wins ? t.wins[i] : t.agg ? t.agg[i] : t.games.length === 1 && t.games[0].state !== 'pre' ? (i ? t.games[0].away : t.games[0].home).score : null);
+  const box = t => {
+    const p = pos.get(t); if (!p) return '';
+    const g0 = t.games[0], last = t.games[t.games.length - 1];
+    const target = t.games.find(g => g.state === 'in') || t.games.filter(g => g.state === 'post').pop() || g0;
+    const pensWon = t.pens && t.done && !t.bestOf && (t.agg ? t.agg[0] === t.agg[1] : last.home.score === last.away.score);
+    const foot = t.live ? '<span class="live-dot"></span>Live'
+      : t.done ? (t.bestOf ? 'Best of 3' : pensWon ? `Pens ${t.pens[0]}–${t.pens[1]}` : t.games.length > 1 ? 'Agg.' : '')
+      : last.state === 'pre' ? esc(day(last.date)) : t.games.length > 1 ? `${t.bestOf ? 'Game' : 'Leg'} ${t.games.filter(g => g.state === 'post').length} of ${t.games.length}` : '';
+    const row = (side, i) => {
+      const won = t.winner && t.winner === t[side].id, lost = t.winner && !won, v = val(t, i);
+      return `<span class="br${won ? ' w' : ''}${lost ? ' l' : ''}">${crest(t[side], 18)}<b>${esc(t[side].name)}</b><i class="num">${v ?? ''}</i></span>`;
+    };
+    return `<a class="bt${mine(t) ? ' me' : ''}${t.live ? ' live' : ''}" href="#/laga/${league}/${target.id}" style="left:${X(p.c)}px;top:${Y(p.y)}px">${row('a', 0)}${row('b', 1)}${foot ? `<small>${foot}</small>` : ''}</a>`;
+  };
+  const heads = stages.slice(first).map((st, c) => `<span class="bh" style="left:${X(c)}px" title="${esc(st)}">${esc(st.replace(/Conference/g, 'Conf.'))}</span>`).join('');
+  const tree = `<div class="bracket"><div class="bk" style="width:${W}px;height:${H}px">${heads}<svg width="${W}" height="${H}" aria-hidden="true">${lines}</svg>${bcols.flat().map(box).join('')}</div></div>`;
+  return tree + (early.length ? `<h3 class="month">Earlier rounds</h3>${koListHTML(league, { rounds: early })}` : '');
+}
+
+function koListHTML(league, ko) {
   if (!ko || !ko.rounds.length) {
     return `<div class="empty"><p>${ko && ko.startsAt ? `${esc(ko.startsLabel || 'Knockout')} starts ${esc(day(ko.startsAt))}.` : 'No knockout matches yet.'}</p></div>`;
   }
