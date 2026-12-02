@@ -2,7 +2,7 @@ import * as E from './espn.js';
 import { drawCard, shareBlob } from './share.js';
 import { tx, LANG, LANG_PREF, LOCALE, setLang } from './i18n.js';
 
-const VERSION = '2.9.2';
+const VERSION = '2.9.3';
 const BARCA_ICS = 'https://khairuddin-n.github.io/matchday/barca.ics';
 // Donasi (rilis 3). Kosong = placeholder "Coming soon". Isi dengan link halaman Saweria/Trakteer.
 const DONATE = { url: '', via: 'Saweria' };
@@ -1342,6 +1342,7 @@ function renderSettings() {
     <h3 class="month">${tx('Calendar')}</h3>
     <section class="card list">${ics ? `<button class="row pick" data-act="copy-ics">${icon('i-copy')}<span class="grow"><b>${tx('Copy calendar link')}</b><small>${tx('Auto-updating subscription')}</small></span></button>` : ''}
       <button class="row pick" data-act="dl-ics">${icon('i-plus-cal')}<span class="grow"><b>${tx('Save fixtures as .ics')}</b><small>${tx('One-time import into any calendar app')}</small></span></button></section>
+    <h3 class="month">${tx('Feedback & support')}</h3>
     <section class="card list support-r">${PUSH_API ? `<button class="row pick" data-act="feedback">${icon('i-chat')}<span class="grow"><b>${tx('Send feedback')}</b><small>${tx('Ideas, bugs, or anything else')}</small></span>${icon('i-right', 'chev')}</button>` : ''}${donateRow()}</section>
     <p class="note">v${VERSION}. ${tx('Data from ESPN, unofficial.')}</p>`);
 }

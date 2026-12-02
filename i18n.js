@@ -122,6 +122,7 @@ const ID = {
   'Email or @handle, for a reply': 'Email atau @akun untuk dibalas', 'The app version and your club are sent along to help.': 'Versi aplikasi dan klubmu ikut terkirim untuk membantu.',
   'Send': 'Kirim', 'Sending…': 'Mengirim…', 'Write a few words first.': 'Tulis pesannya dulu.', 'Too many messages from this network. Try again in an hour.': 'Terlalu banyak pesan dari jaringan ini. Coba lagi satu jam lagi.',
   'Feedback could not be sent. Try again.': 'Masukan gagal terkirim. Coba lagi.', 'Thanks, your feedback was sent': 'Terima kasih, masukanmu terkirim',
+  'Feedback & support': 'Masukan & dukungan',
   'Permission denied': 'Izin ditolak'
 };
 
