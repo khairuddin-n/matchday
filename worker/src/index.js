@@ -55,7 +55,7 @@ export default {
         return new Response(body, { headers: { 'Content-Type': 'text/calendar; charset=utf-8', 'Cache-Control': 'public, max-age=3600', ...cors } });
       }
 
-      return json({ ok: true, service: 'matchday-push' });
+      return json({ ok: true, service: 'matchday-push', version: '1.0.0' });
     } catch (e) {
       return json({ error: String(e && e.message || e) }, 500);
     }
