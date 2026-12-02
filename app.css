@@ -591,3 +591,11 @@ body.onboard:not(:has(.ready)) .btn.big:not([disabled]) { background: var(--band
 .ready-l button { display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; text-decoration: underline; text-underline-offset: 4px; color: inherit; }
 .ios-share { width: 16px; height: 16px; vertical-align: -3px; }
 .install-c { margin-top: 16px; }
+
+/* v2.7.2: donasi ringkas */
+.support-r { margin-top: 24px; }
+.support-r .i { color: var(--loss); }
+.support-r .soon { font-size: 0.8125rem; font-weight: 600; color: var(--muted); }
+.donate-l { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; margin-top: 18px; font-size: 0.8125rem; font-weight: 600; color: var(--muted); text-decoration: underline; text-underline-offset: 3px; }
+.donate-l .i { width: 15px; height: 15px; }
+.donate-w { text-align: center; margin-top: 8px; }

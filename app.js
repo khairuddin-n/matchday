@@ -2,7 +2,7 @@ import * as E from './espn.js';
 import { drawCard, shareBlob } from './share.js';
 import { tx, LANG, LANG_PREF, LOCALE, setLang } from './i18n.js';
 
-const VERSION = '2.7.1';
+const VERSION = '2.7.2';
 const BARCA_ICS = 'https://khairuddin-n.github.io/matchday/barca.ics';
 // Donasi (rilis 3). Kosong = placeholder "Coming soon". Isi dengan link halaman Saweria/Trakteer.
 const DONATE = { url: '', via: 'Saweria' };
@@ -960,7 +960,8 @@ async function renderExplore() {
       <section class="card list">${CONT_LIST.map(l => row(`#/liga/${l}`, E.compName(l), '')).join('')}</section>
       <h3 class="month">${tx('Domestic cups')}</h3>
       <section class="card list">${cups.map(([c, country]) => row(`#/liga/${c}`, E.compName(c), country)).join('')}</section>
-    </div>`);
+    </div>
+    <div class="donate-w">${donateLink()}</div>`);
   const q = $('xq');
   q.addEventListener('input', () => searchExplore(q.value));
 }
@@ -1119,6 +1120,7 @@ function renderWelcome() {
     <div class="ob-body">
       <a class="btn big" href="#/klub">${tx('Choose a club')}</a>
       <p class="ob-note">${tx('No account needed. Your choice is saved on this device.')}</p>
+      ${donateLink()}
     </div>`);
 }
 
@@ -1261,16 +1263,18 @@ function renderSettings() {
     <h3 class="month">${tx('Calendar')}</h3>
     <section class="card list">${ics ? `<button class="row pick" data-act="copy-ics">${icon('i-copy')}<span class="grow"><b>${tx('Copy calendar link')}</b><small>${tx('Auto-updating subscription')}</small></span></button>` : ''}
       <button class="row pick" data-act="dl-ics">${icon('i-plus-cal')}<span class="grow"><b>${tx('Save fixtures as .ics')}</b><small>${tx('One-time import into any calendar app')}</small></span></button></section>
-    <h3 class="month">${tx('Support')}</h3>
-    <section class="card support">
-      <div class="sp-h">${icon('i-heart')}<b>${tx('Matchday is free')}</b></div>
-      <p>${tx('No ads, no subscriptions. It\'s made for the community and runs on free services. If it\'s useful to you, a small tip helps keep it going.')}</p>
-      ${DONATE.url
-        ? `<a class="btn" href="${esc(DONATE.url)}" target="_blank" rel="noopener">${icon('i-heart')}${tx('Support via {0}', esc(DONATE.via))}</a>`
-        : `<p class="soon">${tx('Donations are coming soon.')}</p>`}
-    </section>
-    <p class="note">Matchday v${VERSION} · ${tx("Data from ESPN's public API (unofficial). Not affiliated with any club or league.")}</p>`);
+    <section class="card list support-r">${donateRow()}</section>
+    <p class="note">v${VERSION}. ${tx('Data from ESPN, unofficial.')}</p>`);
 }
+
+function donateRow() {
+  return DONATE.url
+    ? `<a class="row pick" href="${esc(DONATE.url)}" target="_blank" rel="noopener">${icon('i-heart')}<span class="grow"><b>${tx('Support Matchday')}</b></span><span class="link">${esc(DONATE.via)}</span></a>`
+    : `<div class="row pick">${icon('i-heart')}<span class="grow"><b>${tx('Support Matchday')}</b></span><span class="soon">${tx('Coming soon')}</span></div>`;
+}
+const donateLink = () => DONATE.url
+  ? `<a class="donate-l" href="${esc(DONATE.url)}" target="_blank" rel="noopener">${icon('i-heart')}${tx('Support Matchday')}</a>`
+  : `<button class="donate-l" data-act="donate-soon">${icon('i-heart')}${tx('Support Matchday')}</button>`;
 
 function notifSection() {
   if (!PUSH_API) return '';
@@ -1402,6 +1406,7 @@ document.addEventListener('click', e => {
     doInstall().then(ok => { if (!ok) installSkipped = true; renderReady(); });
     return;
   }
+  if (act === 'donate-soon') { snack(tx('Donations are coming soon.')); return; }
   if (act === 'ready-skip') { installSkipped = true; renderReady(); return; }
   if (act === 'install') { doInstall().then(() => renderSettings()); return; }
   if (act === 'ready-notif') {
