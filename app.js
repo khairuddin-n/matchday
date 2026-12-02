@@ -2,7 +2,7 @@ import * as E from './espn.js';
 import { drawCard, shareBlob } from './share.js';
 import { tx, LANG, LANG_PREF, LOCALE, setLang } from './i18n.js';
 
-const VERSION = '2.6.0';
+const VERSION = '2.6.2';
 const BARCA_ICS = 'https://khairuddin-n.github.io/matchday/barca.ics';
 // Donasi (rilis 3). Kosong = placeholder "Coming soon". Isi dengan link halaman Saweria/Trakteer.
 const DONATE = { url: '', via: 'Saweria' };
@@ -201,7 +201,7 @@ async function render(opts = {}) {
   if (r === 'klub' || !club) return renderPicker(r === 'klub' ? a : null, seq);
   if (r === 'setelan') return renderSettings();
   if (r === 'laga') return renderMatch(a, b, seq, opts);
-  if (r === 'klasemen') return renderTable(a || dom(), b || '', seq, opts);
+  if (r === 'klasemen') return renderTable(a || dom(), b || '', seq, opts, c || '');
   if (r === 'jelajah') return renderExplore(seq);
   if (r === 'liga') return renderLeague(a, b || '', c || '', seq, opts);
   if (r === 'tim') return renderTeam(a, b, c || '', seq, opts);
@@ -475,14 +475,14 @@ function openCompSheet(cur) {
   requestAnimationFrame(() => el.classList.add('in'));
 }
 
-async function renderTable(league, sub, seq, opts) {
+async function renderTable(league, sub, seq, opts, ymd = '') {
   if (!M) await loadMatches();
   const comps = standComps();
   if (!comps.includes(league)) league = dom();
   const canTable = E.hasTable(league), canKo = E.hasKnockout(league);
-  const picker = `<div class="comp-bar"><button class="comp-pick" data-act="comp-sheet">${esc(E.compName(league))}${comps.length > 1 ? icon('i-down') : ''}</button><a class="sm-link" href="${compHref(league)}">Full competition${icon('i-right')}</a></div>`;
+  const picker = `<button class="comp-pick" data-act="comp-sheet">${esc(E.compName(league))}${comps.length > 1 ? icon('i-down') : ''}</button>`;
   top(`<h1>${tx('Standings')}</h1>`);
-  const subs = [canTable && ['table', league === dom() || !canKo ? tx('Table') : tx('League phase')], canKo && ['ko', koName(league)], ['scorers', tx('Top scorers')]].filter(Boolean);
+  const subs = [canTable && ['table', tx('Table')], canKo && ['ko', koName(league)], ['scorers', tx('Scorers')], ['matches', tx('Matches')]].filter(Boolean);
   view(picker + loading());
 
   // knockout diambil dulu (kalau ada) untuk menentukan sub-tab bawaan
@@ -502,6 +502,7 @@ async function renderTable(league, sub, seq, opts) {
   try {
     if (sub === 'table') body = tableHTML(await E.standings(league, opts.fresh), league);
     else if (sub === 'ko') body = koHTML(league, ko);
+    else if (sub === 'matches') body = await matchesHTML(league, ymd, `#/klasemen/${league}/matches`, opts);
     else body = scorersHTML(league, await E.leaders(league, opts.fresh).catch(() => null));
   } catch (e) { if (seq === renderSeq) view(head + errBox(e.message)); return; }
   if (seq !== renderSeq) return;
@@ -980,25 +981,14 @@ async function renderLeague(league, sub, ymd, seq, opts) {
   const name = E.compName(league) || league;
   markSeen({ t: 'comp', id: league, name, short: E.compShort(league) });
   top(`${backBtn()}<h1 class="sm">${esc(name)}</h1>`);
-  const subs = [['matches', tx('Matches')], E.hasTable(league) && ['table', E.isDomestic(league) ? tx('Table') : tx('League phase')], koAvail(league) && ['ko', koLabel(league)], ['scorers', tx('Top scorers')]].filter(Boolean);
+  const subs = [['matches', tx('Matches')], E.hasTable(league) && ['table', tx('Table')], koAvail(league) && ['ko', koLabel(league)], ['scorers', tx('Scorers')]].filter(Boolean);
   if (!subs.some(x => x[0] === sub)) sub = E.hasTable(league) ? 'table' : koAvail(league) ? 'ko' : 'matches';
   const head = seg(subs, sub, 'data-lsub');
   view(head + loading());
   let body = '';
   try {
     if (sub === 'matches') {
-      const days = await E.matchDays(league).catch(() => []);
-      const today = ymdET(Date.now());
-      if (!ymd || !days.includes(ymd)) ymd = days.find(d => d >= today) || days[days.length - 1] || today;
-      const i = days.indexOf(ymd);
-      const list = await E.dayMatches(league, ymd, opts.fresh);
-      const prev = i > 0 ? days[i - 1] : '', next = i >= 0 && i < days.length - 1 ? days[i + 1] : '';
-      body = `<div class="daynav">
-          <a class="icon-btn${prev ? '' : ' off'}" ${prev ? `href="#/liga/${league}/matches/${prev}"` : ''} aria-label="${tx('Previous day')}">${icon('i-back')}</a>
-          <b>${esc(fDayLong.format(ymdDate(ymd)))}</b>
-          <a class="icon-btn fwd${next ? '' : ' off'}" ${next ? `href="#/liga/${league}/matches/${next}"` : ''} aria-label="${tx('Next day')}">${icon('i-back')}</a>
-        </div>
-        ${list.length ? `<section class="card fxs">${list.map(fixRow).join('')}</section>` : `<div class="empty"><p>${tx('No matches on this day.')}</p></div>`}`;
+      body = await matchesHTML(league, ymd, `#/liga/${league}/matches`, opts);
     } else if (sub === 'table') body = tableHTML(await E.standings(league, opts.fresh), league);
     else if (sub === 'ko') body = koHTML(league, await E.knockout(league, opts.fresh));
     else body = scorersHTML(league, await E.leaders(league, opts.fresh).catch(() => null));
@@ -1007,6 +997,22 @@ async function renderLeague(league, sub, ymd, seq, opts) {
   view(head + body);
   const br = document.querySelector('.bracket');
   if (br) { const me = [...br.querySelectorAll('.bt.me')].pop() || [...br.querySelectorAll('.bt')].pop(); if (me) br.scrollLeft = Math.max(0, me.offsetLeft - (br.clientWidth - me.offsetWidth) / 2); }
+}
+
+// laga satu kompetisi per tanggal, dengan tombol hari sebelum/sesudah (dipakai Standings & halaman liga)
+async function matchesHTML(league, ymd, base, opts) {
+  const days = await E.matchDays(league).catch(() => []);
+  const today = ymdET(Date.now());
+  if (!ymd || !days.includes(ymd)) ymd = days.find(d => d >= today) || days[days.length - 1] || today;
+  const i = days.indexOf(ymd);
+  const list = await E.dayMatches(league, ymd, opts.fresh);
+  const prev = i > 0 ? days[i - 1] : '', next = i >= 0 && i < days.length - 1 ? days[i + 1] : '';
+  return `<div class="daynav">
+      <a class="icon-btn${prev ? '' : ' off'}" ${prev ? `href="${base}/${prev}"` : ''} aria-label="${tx('Previous day')}">${icon('i-back')}</a>
+      <b>${esc(fDayLong.format(ymdDate(ymd)))}</b>
+      <a class="icon-btn fwd${next ? '' : ' off'}" ${next ? `href="${base}/${next}"` : ''} aria-label="${tx('Next day')}">${icon('i-back')}</a>
+    </div>
+    ${list.length ? `<section class="card fxs">${list.map(fixRow).join('')}</section>` : `<div class="empty"><p>${tx('No matches on this day.')}</p></div>`}`;
 }
 
 // ---------- halaman klub lain ----------

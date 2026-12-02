@@ -32,7 +32,7 @@ const ID = {
   'Calendar link copied': 'Link kalender disalin', 'Calendar file saved': 'File kalender tersimpan',
   // klasemen & bagan
   'Table': 'Klasemen', 'League phase': 'Fase liga', 'Knockout': 'Fase gugur', 'Playoffs': 'Playoff', 'Rounds': 'Babak',
-  'Top scorers': 'Top skor', 'Team': 'Tim', 'GD': 'SG', 'Pts': 'Poin', 'Earlier rounds': 'Babak sebelumnya',
+  'Top scorers': 'Top skor', 'Scorers': 'Top skor', 'Team': 'Tim', 'GD': 'SG', 'Pts': 'Poin', 'Earlier rounds': 'Babak sebelumnya',
   'No table for this competition.': 'Kompetisi ini tidak punya klasemen.', 'No scorers yet.': 'Belum ada pencetak gol.',
   'No knockout matches yet.': 'Belum ada laga fase gugur.', 'Full competition': 'Kompetisi lengkap',
   'Matches': 'Laga', 'No matches on this day.': 'Tidak ada laga di hari ini.', 'Previous day': 'Hari sebelumnya', 'Next day': 'Hari berikutnya',
