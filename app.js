@@ -2,7 +2,7 @@ import * as E from './espn.js';
 import { drawCard, drawLineup, drawTable, shareBlob } from './share.js';
 import { tx, LANG, LANG_PREF, LOCALE, setLang } from './i18n.js';
 
-const VERSION = '2.11.2';
+const VERSION = '2.11.3';
 const BARCA_ICS = 'https://khairuddin-n.github.io/matchday/barca.ics';
 // Donasi (rilis 3). Kosong = placeholder "Coming soon". Isi dengan link halaman Saweria/Trakteer.
 const DONATE = { url: '', via: 'Saweria' };
@@ -1386,7 +1386,7 @@ const pickLeagueId = () => {
   try { const s = sessionStorage.getItem(PICK_LG_KEY); if (s && E.LEAGUES.some(l => l.id === s)) return s; } catch { /* abaikan */ }
   return (club && club.league) || (LANG === 'id' ? 'idn.1' : 'eng.1');
 };
-const obBack = href => `<a class="ob-back" href="${href}" ${href === '#/' && club ? 'data-act="back"' : ''} aria-label="${tx('Back')}">${icon('i-back')}</a>`;
+const obBack = (href, replace) => `<a class="ob-back" href="${href}" ${replace ? 'data-replace' : club ? `data-act="back" data-fallback="${href}"` : ''} aria-label="${tx('Back')}">${icon('i-back')}</a>`;
 
 function renderWelcome() {
   top('');
@@ -1408,7 +1408,7 @@ function renderLeaguePick() {
   const cur = pickLeagueId();
   const row = id => { const l = E.LEAGUES.find(x => x.id === id); if (!l) return '';
     return `<button class="lrow${id === cur ? ' on' : ''}" data-pick-league="${id}"${id === cur ? ' aria-current="true"' : ''}><b>${esc(l.name)}</b><small>${esc(tx(l.country))}</small>${id === cur ? icon('i-check', 'ok') : ''}</button>`; };
-  view(`<div class="ob-h">${obBack(pickBase())}<h1 class="ob-t">${tx('Choose a league')}</h1><p>${tx('Then pick a club from that league.')}</p></div>
+  view(`<div class="ob-h">${obBack(pickBase(), true)}<h1 class="ob-t">${tx('Choose a league')}</h1><p>${tx('Then pick a club from that league.')}</p></div>
     ${REGIONS.map(([g, ids]) => `<h2 class="grp">${tx(g)}</h2><div class="llist">${ids.map(row).join('')}</div>`).join('')}`);
 }
 
@@ -1423,7 +1423,7 @@ async function renderPicker(league, seq) {
   if (!SEL && club && !follow) SEL = club;
   const rec = recentClubs().filter(c => !taken.has(c.id));
   view(`<div class="ob-h">${obBack(follow ? (FOLLOW_BACK || '#/setelan') : '#/')}<h1 class="ob-t">${follow ? tx('Follow another club') : tx('Choose a club')}</h1><p>${follow ? tx('You will get its notifications and see its fixtures. Your main club stays the same.') : tx('Fixtures, notifications and the app colours will follow this club.')}</p></div>
-    <a class="lg-field" href="${pickBase()}/liga"><span class="grow"><small>${tx('League')}</small><b>${esc(lg.name)}, ${esc(tx(lg.country))}</b></span><span class="link">${tx('Change')}</span></a>
+    <a class="lg-field" href="${pickBase()}/liga" data-replace><span class="grow"><small>${tx('League')}</small><b>${esc(lg.name)}, ${esc(tx(lg.country))}</b></span><span class="link">${tx('Change')}</span></a>
     <label class="sfield">${icon('i-search')}<input id="pq" type="search" placeholder="${tx('Search clubs in any league')}" autocomplete="off" aria-label="${tx('Search clubs in any league')}"></label>
     <div id="pres"></div>
     <div id="plists">
@@ -1630,6 +1630,8 @@ function downloadIcs() {
 
 // ---------- event ----------
 document.addEventListener('click', e => {
+  const rp = e.target.closest('a[data-replace]');
+  if (rp) { e.preventDefault(); location.replace(rp.getAttribute('href')); return; }
   const t = e.target.closest('[data-tab],[data-league],[data-ssub],[data-lsub],[data-tsub],[data-dtab],[data-act],[data-sqpos],[data-pick-league]');
   if (!t) return;
   if (t.dataset.tab) { location.replace('#/jadwal' + (t.dataset.tab === 'hasil' ? '/hasil' : '')); return; }
@@ -1725,7 +1727,7 @@ document.addEventListener('click', e => {
     t.outerHTML = themeBtn();
     snack(THEMES[next][1]);
   }
-  if (act === 'back') { e.preventDefault(); if (history.length > 1 && sessionStorage.getItem('md_nav')) history.back(); else location.replace('#/'); }
+  if (act === 'back') { e.preventDefault(); if (history.length > 1 && sessionStorage.getItem('md_nav')) history.back(); else location.replace(t.dataset.fallback || '#/'); }
   if (act === 'copy-ics') {
     navigator.clipboard.writeText(icsUrl()).then(() => snack(tx('Calendar link copied')), () => snack(icsUrl()));
   }
@@ -1756,7 +1758,8 @@ document.addEventListener('click', e => {
       // kembali ke halaman asal; di Jadwal/Klasemen langsung tampilkan klub barunya
       const back = FOLLOW_BACK || '#/setelan'; FOLLOW_BACK = '';
       if (/^#\/(jadwal|klasemen)/.test(back)) setView(String(c.id));
-      location.replace(back); return;
+      if (history.length > 1 && sessionStorage.getItem('md_nav') && back) history.back(); else location.replace(back);
+      return;
     }
     if (club && SEL.id === club.id) { location.replace('#/'); return; }
     const first = !club, c = SEL;
