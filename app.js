@@ -2,7 +2,7 @@ import * as E from './espn.js';
 import { drawCard, drawLineup, drawTable, shareBlob } from './share.js';
 import { tx, LANG, LANG_PREF, LOCALE, setLang } from './i18n.js';
 
-const VERSION = '2.12.1';
+const VERSION = '2.12.2';
 const BARCA_ICS = 'https://khairuddin-n.github.io/matchday/barca.ics';
 // Donasi (rilis 3). Kosong = placeholder "Coming soon". Isi dengan link halaman Saweria/Trakteer.
 const DONATE = { url: '', via: 'Saweria' };
@@ -215,9 +215,29 @@ let loadErr = '';
 let liveTimer = 0;
 const live = {};         // id laga → summary terbaru (untuk skor live di Beranda)
 
+// Jadwal tim di ESPN sering telat beberapa menit-jam menandai laga selesai; status dari ringkasan laga dipakai lebih dulu
+const PATCH = {};
+function patchMatch(sm) {
+  if (!sm || !sm.id) return;
+  PATCH[sm.id] = { t: Date.now(), m: sm };
+  applyPatches();
+}
+function applyPatches() {
+  if (!M) return;
+  for (const [id, p] of Object.entries(PATCH)) {
+    if (Date.now() - p.t > 12 * 3600000) { delete PATCH[id]; continue; }
+    const i = M.findIndex(x => x.id === id);
+    if (i < 0) continue;
+    const cur = M[i], s = p.m;
+    if (cur.state === 'post' && s.state !== 'post') continue;   // jadwal sudah lebih baru
+    M[i] = { ...cur, state: s.state, status: s.status, detail: s.detail, clock: s.clock,
+      home: { ...cur.home, score: s.home.score, pens: s.home.pens }, away: { ...cur.away, score: s.away.score, pens: s.away.pens },
+      result: s.result || cur.result };
+  }
+}
 const sigOf = list => (list || []).map(m => [m.id, m.state, m.home.score, m.away.score, m.date, m.clock || ''].join(':')).join('|');
 async function loadMatches(fresh, stale) {
-  try { M = await E.matches(fresh, stale); loadErr = ''; }
+  try { M = await E.matches(fresh, stale); applyPatches(); loadErr = ''; }
   catch (e) { loadErr = e.message; }
   // klub dipilih dari daftar klasemen (tanpa warna): lengkapi warna & logo dari data jadwal
   const ti = E.TEAM_INFO;
@@ -461,7 +481,9 @@ async function renderHome(seq) {
         if (seq !== renderSeq) return;
         const h = document.querySelector('.hero'); if (h) h.outerHTML = heroHTML(next);
         const lm = $('livem'); if (lm) lm.outerHTML = liveCard(live[next.id]);
-        if (live[next.id].match.state === 'post') { clearInterval(liveTimer); loadMatches(true); }
+        patchMatch(live[next.id].match);
+        // laga selesai: Beranda langsung pindah ke susunan pasca-laga (hasil terbaru di atas)
+        if (live[next.id].match.state === 'post') { clearInterval(liveTimer); loadMatches(true).then(() => { if (route().r === 'home') render(); }); }
       } catch { /* coba lagi nanti */ }
     };
     poll(); liveTimer = setInterval(poll, 30000);
@@ -999,6 +1021,7 @@ async function renderMatch(league, id, seq, opts) {
     liveTimer = setInterval(() => { if (seq === renderSeq) render({ fresh: true }); }, 30000);
   }
   renderMatch.last = s;
+  if (s.match.home.id === E.TEAM || s.match.away.id === E.TEAM) patchMatch(s.match);
 }
 
 const pitchName = p => { const n = (p.name || p.short || '').trim().split(/\s+/); return n.length > 1 ? n.slice(1).join(' ') : n[0] || ''; };
@@ -1310,6 +1333,7 @@ async function searchExplore(raw) {
 const ymdET = t => new Date(t - 5 * 3600000).toISOString().slice(0, 10).replace(/-/g, '');
 const ymdDate = s => Date.UTC(+s.slice(0, 4), +s.slice(4, 6) - 1, +s.slice(6, 8), 17);
 function fixRow(m, mine) {
+  if (!(mine instanceof Set)) mine = null;
   const mid = m.state === 'pre' ? `<span class="tm num">${m.tbd ? 'TBD' : time(m.date)}</span>`
     : `<span class="sc num">${m.home.score ?? ''}–${m.away.score ?? ''}</span>`;
   const st = m.state === 'in' ? `<span class="live sm"><b></b>${esc(clockText(m.clock) || 'LIVE')}</span>` : m.state === 'post' ? '<small>FT</small>' : '';
@@ -1353,7 +1377,7 @@ async function matchesHTML(league, ymd, base, opts) {
       <b>${esc(fDayLong.format(ymdDate(ymd)))}</b>
       <a class="icon-btn fwd${next ? '' : ' off'}" ${next ? `href="${base}/${next}"` : ''} aria-label="${tx('Next day')}">${icon('i-back')}</a>
     </div>
-    ${list.length ? `<section class="card fxs">${list.map(fixRow).join('')}</section>` : `<div class="empty"><p>${tx('No matches on this day.')}</p></div>`}`;
+    ${list.length ? `<section class="card fxs">${list.map(m => fixRow(m)).join('')}</section>` : `<div class="empty"><p>${tx('No matches on this day.')}</p></div>`}`;
 }
 
 // ---------- halaman klub lain ----------
