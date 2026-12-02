@@ -1,7 +1,7 @@
 import * as E from './espn.js';
 import { drawCard, shareBlob } from './share.js';
 
-const VERSION = '2.1.0';
+const VERSION = '2.1.1';
 const BARCA_ICS = 'https://khairuddin-n.github.io/matchday/barca.ics';
 // Alamat Cloudflare Worker, ditulis otomatis ke push.json oleh workflow deploy.
 // Kosong = notifikasi & kalender live untuk klub lain nonaktif.
@@ -153,22 +153,8 @@ const watchBtn = m => {
   return `<div class="h-foot"><span class="cd watch" role="link" tabindex="0" data-act="watch">${icon('i-play')}Watch on ${esc(host)}</span></div>`;
 };
 
-// ---------- tebak skor (disimpan di HP) ----------
-const PRED_KEY = 'md_pred';
-const preds = () => { try { return JSON.parse(localStorage.getItem(PRED_KEY)) || {}; } catch { return {}; } };
-function savePred(m, h, a) {
-  const all = preds();
-  all[m.id] = { h, a, t: Date.now(), league: m.league, date: m.date, home: m.home.name, away: m.away.name, team: E.TEAM };
-  try { localStorage.setItem(PRED_KEY, JSON.stringify(all)); } catch { /* abaikan */ }
-}
-const sign = (x, y) => Math.sign(x - y);
-// 3 poin skor tepat, 1 poin hasil (menang/seri/kalah) benar
-function predPoints(p, m) {
-  if (!p || m.state !== 'post' || m.home.score == null) return null;
-  if (p.h === m.home.score && p.a === m.away.score) return 3;
-  return sign(p.h, p.a) === sign(m.home.score, m.away.score) ? 1 : 0;
-}
-const canPredict = m => m.state === 'pre' && !m.tbd && m.date > Date.now();
+// fitur tebak skor sudah dihapus: bersihkan datanya
+try { localStorage.removeItem('md_pred'); } catch { /* abaikan */ }
 
 // ---------- state ----------
 let M = null;            // semua laga
@@ -350,10 +336,8 @@ async function renderHome(seq) {
         const chips = f ? f.games.slice().reverse().map(x => resChip(x.res)).join('') : '';
         return `<div class="row">${crest(t, 30)}<span class="grow"><b>${esc(t.name)}</b><small>${st ? `${ordinal(st.rank)} in ${esc(next.comp)} · ${st.pts} pts` : esc(next.comp)}</small></span><span class="form">${chips}</span></div>`;
       };
-      if (!rows.length && !(s && s.form.length) && !canPredict(next)) { el.remove(); return; }
-      const p = preds()[next.id];
-      const pl = canPredict(next) ? `<a class="sub-line" href="#/laga/${next.league}/${next.id}">${p ? `Your prediction <b class="num">${p.h}–${p.a}</b>` : 'Predict the score'}${icon('i-right', 'chev')}</a>` : '';
-      el.innerHTML = `<a class="card-h" href="#/laga/${next.league}/${next.id}"><h2>Match preview</h2>${icon('i-right', 'chev')}</a><div class="rows">${line('home')}${line('away')}</div>${pl}`;
+      if (!rows.length && !(s && s.form.length)) { el.remove(); return; }
+      el.innerHTML = `<a class="card-h" href="#/laga/${next.league}/${next.id}"><h2>Match preview</h2>${icon('i-right', 'chev')}</a><div class="rows">${line('home')}${line('away')}</div>`;
     });
   }
 
@@ -609,7 +593,6 @@ async function renderMatch(league, id, seq, opts) {
       ${goals.length ? `<div class="h-goals"><ul>${gl('home')}</ul><ul class="r">${gl('away')}</ul></div>` : ''}
       ${watchBtn(m)}
     </section>
-    <div id="pred">${predHTML(m)}</div>
     ${seg(tabs, detailTab, 'data-dtab')}
     <div id="dbody">${detailBody(s)}</div>
     ${info.length ? `<div class="info">${info.map(x => `<span>${x}</span>`).join('')}</div>` : ''}`);
@@ -618,26 +601,6 @@ async function renderMatch(league, id, seq, opts) {
     liveTimer = setInterval(() => { if (seq === renderSeq) render({ fresh: true }); }, 30000);
   }
   renderMatch.last = s;
-}
-
-// kartu tebak skor di detail laga
-function predHTML(m) {
-  const p = preds()[m.id];
-  if (canPredict(m)) {
-    const h = p ? p.h : null, a = p ? p.a : null;
-    const box = (side, v) => `<div class="pd-s"><button data-act="pred" data-side="${side}" data-d="-1" aria-label="Minus">−</button><b class="num">${v ?? '–'}</b><button data-act="pred" data-side="${side}" data-d="1" aria-label="Plus">+</button></div>`;
-    return `<section class="card pd"><div class="card-h"><h2>Predict the score</h2>${p ? `<button class="link" data-act="share-pred">${icon('i-share')}Share</button>` : ''}</div>
-      <div class="pd-row"><span class="pd-t">${crest(m.home, 26)}${esc(m.home.name)}</span>${box('h', h)}<i>–</i>${box('a', a)}<span class="pd-t r">${esc(m.away.name)}${crest(m.away, 26)}</span></div>
-      <p class="pd-n">${p ? 'Saved. You can change it until kick-off.' : 'Exact score = 3 pts, right result = 1 pt.'}</p></section>`;
-  }
-  if (!p) return '';
-  const pts = predPoints(p, m);
-  return `<div class="pd-done"><span>Your prediction <b class="num">${p.h}–${p.a}</b></span>${pts == null ? '<span class="tag">Locked</span>' : `<span class="tag pts p${pts}">+${pts} pt${pts === 1 ? '' : 's'}</span>`}</div>`;
-}
-function predStats() {
-  const all = Object.entries(preds()).filter(([, p]) => p.team === E.TEAM);
-  const done = all.map(([id, p]) => { const m = (M || []).find(x => x.id === id); return m ? predPoints(p, m) : null; }).filter(x => x != null);
-  return { n: done.length, pts: done.reduce((a, b) => a + b, 0), exact: done.filter(x => x === 3).length, right: done.filter(x => x >= 1).length, open: all.length - done.length };
 }
 
 // ikon kecil: gol, assist, kartu
@@ -758,16 +721,13 @@ function detailBody(s) {
 }
 
 // ---------- share kartu laga ----------
-async function shareCard(pred) {
+async function shareCard() {
   const s = renderMatch.last; if (!s) return;
   const m = s.match;
   snack('Preparing image…');
   const goals = s.events.filter(e => /goal|pen|og/.test(e.kind) && e.kind !== 'penmiss' && !e.shootout);
-  const p = preds()[m.id];
   let opts;
-  if (pred && p) {
-    opts = { m, top: `${m.comp} · ${fDayLong.format(m.date)}`, tag: 'MY PREDICTION', mid: `${p.h}–${p.a}`, sub: m.tbd ? '' : `${time(m.date)} ${zone}`, foot: 'What\'s yours?' };
-  } else if (m.state === 'pre') {
+  if (m.state === 'pre') {
     opts = { m, top: `${m.comp} · ${fDayLong.format(m.date)}`, tag: 'MATCHDAY', mid: m.tbd ? 'TBC' : time(m.date), sub: zone, foot: s.venue || '' };
   } else {
     const st = m.state === 'in' ? `LIVE ${m.clock || ''}`.trim() : (pensText(m) || 'Full time');
@@ -820,8 +780,6 @@ function renderSettings() {
     <section class="card list"><a class="row pick" href="#/klub">${crest(E.CLUB, 34)}<span class="grow"><b>${esc(E.CLUB.full || E.CLUB.name)}</b><small>${esc(([dom(), ...Object.keys(E.COMPS).filter(l => l !== dom() && l !== 'club.friendly' && (M || []).some(m => m.league === l))]).map(SHORT).join(' · '))}</small></span><span class="link">Change</span></a></section>
     <h3 class="month">Appearance</h3>
     <section class="card list">${Object.entries(THEMES).map(([k, [ic, label]]) => `<button class="row pick" data-act="set-theme" data-theme="${k}">${icon(ic)}<span class="grow"><b>${label.replace('Theme: ', '').replace(/^./, c => c.toUpperCase())}</b></span>${getTheme() === k ? icon('i-check', 'ok') : ''}</button>`).join('')}</section>
-    ${(() => { const st = predStats(); return st.n || st.open ? `<h3 class="month">Predictions</h3>
-    <section class="card"><div class="kpis"><div><b class="num">${st.pts}</b><small>Points</small></div><div><b class="num">${st.n}</b><small>Played</small></div><div><b class="num">${st.exact}</b><small>Exact</small></div><div><b class="num">${st.right}</b><small>Right result</small></div></div></section>` : ''; })()}
     ${notifSection()}
     <h3 class="month">Watch</h3>
     <section class="card list"><button class="row pick" data-act="set-watch">${icon('i-play')}<span class="grow"><b>Streaming link</b><small>${getWatch() ? esc(getWatch()) : 'Shown as a "Watch" button when a match is about to start'}</small></span><span class="link">${getWatch() ? 'Edit' : 'Add'}</span></button></section>
@@ -896,16 +854,7 @@ document.addEventListener('click', e => {
   }
   const act = t.dataset.act;
   if (act === 'retry') { render({ fresh: true }); }
-  if (act === 'pred') {
-    const m = renderMatch.last && renderMatch.last.match; if (!m || !canPredict(m)) return;
-    const p = preds()[m.id] || { h: 0, a: 0 };
-    const v = { h: p.h, a: p.a };
-    v[t.dataset.side] = Math.max(0, Math.min(15, v[t.dataset.side] + Number(t.dataset.d)));
-    savePred(m, v.h, v.a);
-    $('pred').innerHTML = predHTML(m);
-    return;
-  }
-  if (act === 'share' || act === 'share-pred') { shareCard(act === 'share-pred'); return; }
+  if (act === 'share') { shareCard(); return; }
   if (act === 'notif-on') {
     snack('Turning on…');
     notifOn().then(() => { snack('Notifications on'); renderSettings(); }).catch(err => snack(/denied/i.test(err.message) ? 'Notifications are blocked in browser settings' : 'Could not turn on: ' + err.message));
