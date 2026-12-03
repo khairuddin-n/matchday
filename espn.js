@@ -14,6 +14,14 @@ const hex = c => (/^[0-9a-f]{6}$/i.test(c || '') ? c.toLowerCase() : '');
 // Liga yang bisa dipilih. cups: piala domestik; cont: kompetisi antarklub regional.
 // Slug yang salah/tidak dipakai tim cukup gagal diam-diam (schedule kosong).
 const UEFA = ['uefa.champions', 'uefa.europa', 'uefa.europa.conf'];
+/** Nama kompetisi dari ESPN ('LALIGA', 'LaLiga', 'English Premier League', ...) diseragamkan ke nama Matchday. */
+export function niceComp(name) {
+  const key = x => String(x || '').toLowerCase().replace(/^(english|spanish|italian|german|french|dutch|portuguese|scottish|turkish|uefa)\s+/, '').replace(/[^a-z0-9]/g, '');
+  const k = key(name);
+  if (!k) return '';
+  for (const l of LEAGUES) { if (key(l.name) === k) return l.name; for (const c of [...l.cups, ...(l.cont || [])]) { const n = compName(c); if (n && key(n) === k) return n; } }
+  return name;
+}
 export const LEAGUES = [
   { id: 'eng.1', name: 'Premier League', country: 'England', cups: ['eng.fa', 'eng.league_cup', 'eng.charity'], cont: UEFA },
   { id: 'esp.1', name: 'La Liga', country: 'Spain', cups: ['esp.copa_del_rey', 'esp.super_cup'], cont: UEFA },
@@ -260,7 +268,7 @@ export async function summary(league, id, fresh) {
     games: (t.events || []).slice().sort((a, b) => Date.parse(b.gameDate) - Date.parse(a.gameDate)).map(g => ({
       date: Date.parse(g.gameDate), res: g.gameResult || '', score: g.score || '',
       opp: (g.opponent && (g.opponent.displayName || g.opponent.abbreviation)) || '', at: g.atVs || 'vs',
-      comp: g.leagueAbbreviation || ''
+      comp: niceComp(g.leagueAbbreviation || g.leagueName || '')
     }))
   })).filter(t => t.side);
 
@@ -275,7 +283,7 @@ export async function summary(league, id, fresh) {
     const h = cs.find(c => c.homeAway === 'home') || cs[0] || {}, a = cs.find(c => c.homeAway === 'away') || cs[1] || {};
     const st = e.statusType || (e.status && e.status.type) || {};
     return {
-      id: String(e.id || ''), date: Date.parse(e.date), comp: e.competitionName || '', done: st.state === 'post' || !!st.completed,
+      id: String(e.id || ''), date: Date.parse(e.date), comp: niceComp(e.competitionName || ''), done: st.state === 'post' || !!st.completed,
       home: side(h), away: side(a)
     };
   }).filter(e => !isNaN(e.date) && e.id !== String(id)).sort((a, b) => b.date - a.date);

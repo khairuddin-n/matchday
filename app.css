@@ -124,7 +124,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .mrow { display: flex; align-items: center; gap: 12px; min-height: 62px; padding: 8px 0; border-top: 1px solid var(--line); }
 .mrow:first-child, .card-h + .mrow { border-top: 0; }
 .mrow.compact { border-top: 1px solid var(--line); }
-.dt { width: 34px; flex: none; display: flex; flex-direction: column; align-items: center; line-height: 1.1; }
+.dt { width: 42px; flex: none; display: flex; flex-direction: column; align-items: center; line-height: 1.15; }
 .dt b { font-size: 1.125rem; font-weight: 800; } .dt small { font-size: 0.75rem; color: var(--muted); font-weight: 600; text-transform: capitalize; }
 .dt.sm b { font-size: 0.9375rem; }
 .rt { display: flex; align-items: center; gap: 8px; flex: none; }
@@ -729,3 +729,6 @@ a.lp { display: flex; }
 .cbar.x { margin-top: 10px; }
 /* nama panjang di formasi: sedikit lebih kecil */
 .pitch .pl b { font-family: var(--display); font-weight: 800; font-size: 0.9375rem; letter-spacing: .01em; }
+.dt .dt-x { font-size: 0.75rem; font-weight: 500; }
+/* judul bulan menempel saat digulir, jadi tanggal di bawahnya selalu jelas bulannya */
+.month.stick { position: sticky; top: 0; z-index: 3; margin-left: -16px; margin-right: -16px; padding: 10px 20px 8px; background: var(--bg); }

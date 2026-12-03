@@ -2,7 +2,7 @@ import * as E from './espn.js';
 import { drawCard, drawLineup, drawTable, shareBlob } from './share.js';
 import { tx, LANG, LANG_PREF, LOCALE, setLang } from './i18n.js';
 
-const VERSION = '2.12.2';
+const VERSION = '2.12.4';
 const BARCA_ICS = 'https://khairuddin-n.github.io/matchday/barca.ics';
 // Donasi (rilis 3). Kosong = placeholder "Coming soon". Isi dengan link halaman Saweria/Trakteer.
 const DONATE = { url: '', via: 'Saweria' };
@@ -32,6 +32,16 @@ const fMonth = new Intl.DateTimeFormat(LOCALE, { month: 'long', year: 'numeric',
 const fDnum = new Intl.DateTimeFormat(LOCALE, { day: 'numeric', ...TZO });
 const fWd = new Intl.DateTimeFormat(LOCALE, { weekday: 'short', ...TZO });
 const fMon = new Intl.DateTimeFormat(LOCALE, { month: 'short', ...TZO });
+const fYear = new Intl.DateTimeFormat(LOCALE, { year: 'numeric', ...TZO });
+// Satu bentuk tanggal di semua daftar: angka tanggal tebal, bulan, lalu konteks.
+// Konteks = hari (laga mendatang & musim ini) atau tahun (bila bukan tahun ini). Tanpa singkatan '24.
+// - grouped: daftar sudah punya judul bulan (melekat saat digulir) → cukup tanggal + hari
+// - selain itu: tanggal + bulan, ditambah tahun kalau bukan tahun ini (mis. pertemuan lama)
+function dateTile(ts, grouped) {
+  const otherYear = fYear.format(ts) !== fYear.format(Date.now());
+  const sub = grouped ? fWd.format(ts) : fMon.format(ts).replace('.', '');
+  return `<span class="dt" aria-label="${esc(fDayLong.format(ts))}${otherYear ? ' ' + esc(fYear.format(ts)) : ''}"><b class="num">${fDnum.format(ts)}</b><small>${esc(sub)}</small>${!grouped && otherYear ? `<small class="dt-x">${esc(fYear.format(ts))}</small>` : ''}</span>`;
+}
 const zone = TZS[TZ_PREF] || (() => { const p = fZone.formatToParts(new Date()).find(x => x.type === 'timeZoneName'); return p ? p.value : ''; })();
 const day = t => fDay.format(t);
 const time = t => fTime.format(t);
@@ -505,14 +515,14 @@ function tickCountdown() {
 setInterval(tickCountdown, 30000);
 
 // ---------- baris laga ----------
-function matchRow(m, compact) {
+function matchRow(m, compact, grouped) {
   const o = opp(m);
   const right = m.state === 'post'
     ? `<span class="sc num">${ours(m).score ?? ''}–${o.score ?? ''}</span>${resChip(m.result)}`
     : m.state === 'in' ? `<span class="live sm"><b></b>LIVE</span>`
     : `<span class="tm num">${m.tbd ? 'TBD' : time(m.date)}</span>`;
   return `<a class="mrow${compact ? ' compact' : ''}" href="#/laga/${m.league}/${m.id}">
-    <span class="dt"><b class="num">${fDnum.format(m.date)}</b><small>${esc(fWd.format(m.date))}</small></span>
+    ${dateTile(m.date, grouped)}
     ${crest(o, 30)}
     <span class="grow"><b>${esc(o.name)}</b><small>${esc(m.comp)} · ${m.us === 'home' ? tx('Home') : tx('Away')}</small></span>
     <span class="rt">${right}</span>
@@ -586,7 +596,7 @@ function renderSchedule(tab) {
       <div><b class="num">${season.gf}:${season.ga}</b><small>${tx('Goals')}</small></div><div><b class="num">${season.cs}</b><small>${tx('Clean sheets')}</small></div></div></section>` : '';
   view(`${head}
     ${seasonCard}
-    ${groups.length ? groups.map(g => `<h3 class="month">${esc(g.k)}</h3><section class="card list">${g.items.map(m => matchRow(m)).join('')}</section>`).join('')
+    ${groups.length ? groups.map(g => `<h3 class="month stick">${esc(g.k)}</h3><section class="card list">${g.items.map(m => matchRow(m, false, true)).join('')}</section>`).join('')
       : `<div class="empty"><p>${tab === 'hasil' ? tx('No results this season yet.') : tx('No upcoming matches.')}</p></div>`}
     ${tab === 'akan' ? cal : ''}`);
 }
@@ -1134,7 +1144,7 @@ function detailBody(s) {
   }
   // form
   const series = s.series.length ? `<section class="card"><div class="card-h"><h2>${tx('Meetings this season')}</h2></div>
-    ${s.series.map(g => `<div class="row"><span class="dt sm"><b class="num">${fDnum.format(g.date)}</b><small>${esc(fMon.format(g.date))}</small></span>
+    ${s.series.map(g => `<div class="row">${dateTile(g.date)}
       <span class="grow"><b>${esc(g.home.name)} ${g.done ? `<span class="num">${g.home.score ?? ''}–${g.away.score ?? ''}</span>` : 'vs'} ${esc(g.away.name)}</b><small>${esc(g.comp)}</small></span></div>`).join('')}</section>` : '';
   const extras = `<div id="h2h">${series}</div><div id="absen"></div>`;
   if (!s.form.length) return extras || `<div class="empty"><p>${tx('Form not available yet.')}</p></div>`;
@@ -1143,7 +1153,7 @@ function detailBody(s) {
     const team = t.side === 'home' ? m.home : m.away;
     return `<section class="card">
       <div class="card-h">${crest(team, 24)}<h2>${esc(team.name)}</h2><span class="form">${t.games.slice().reverse().map(g => resChip(g.res)).join('')}</span></div>
-      ${t.games.map(g => `<div class="row"><span class="dt sm"><b class="num">${fDnum.format(g.date)}</b><small>${esc(fMon.format(g.date))}</small></span>
+      ${t.games.map(g => `<div class="row">${dateTile(g.date)}
         <span class="grow"><b>${g.at === '@' ? '@ ' : 'vs '}${esc(g.opp)}</b><small>${esc(g.comp)}</small></span><span class="sc num">${esc(g.score)}</span>${resChip(g.res)}</div>`).join('')}
     </section>`;
   }).join('');
@@ -1213,7 +1223,7 @@ function afterBody(s) {
     const n = r => all.filter(x => x.result === r).length;
     box.innerHTML = `<section class="card"><div class="card-h"><h2>${tx('Last meetings')}</h2></div>
       <p class="h2h-sum">${tx('{0}: {1} wins, {2} draws, {3} losses', esc(refTeam.name), n('W'), n('D'), n('L'))}</p>
-      ${all.map(g => `<div class="row"><span class="dt sm"><b class="num">${fDnum.format(g.date)}</b><small>${esc(fMon.format(g.date))} ${new Date(g.date).getUTCFullYear() !== new Date().getUTCFullYear() ? `'${String(new Date(g.date).getUTCFullYear()).slice(2)}` : ''}</small></span>
+      ${all.map(g => `<div class="row">${dateTile(g.date)}
         <span class="grow"><b>${esc(g.home.name)} <span class="num">${g.home.score ?? ''}–${g.away.score ?? ''}</span> ${esc(g.away.name)}</b><small>${esc(g.comp)}</small></span>${resChip(g.result)}</div>`).join('')}</section>`;
   }).catch(() => {});
   if (m.state !== 'pre') return;
