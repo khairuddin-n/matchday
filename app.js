@@ -2,7 +2,7 @@ import * as E from './espn.js';
 import { drawCard, drawLineup, drawTable, shareBlob } from './share.js';
 import { tx, LANG, LANG_PREF, LOCALE, setLang } from './i18n.js';
 
-const VERSION = '2.12.6';
+const VERSION = '2.12.7';
 const BARCA_ICS = 'https://khairuddin-n.github.io/matchday/barca.ics';
 // Donasi (rilis 3). Kosong = placeholder "Coming soon". Isi dengan link halaman Saweria/Trakteer.
 const DONATE = { url: 'https://saweria.co/matchdayid', via: 'Saweria' };
@@ -1479,8 +1479,17 @@ async function renderTeam(league, id, sub, seq, opts) {
     try { ros = await E.rosterOf(dom, id, opts.fresh); } catch (e) { body = errBox(e.message); }
     if (seq !== renderSeq) return;
     if (!body) {
-      const groups = POS_F.slice(1).map(([k, label]) => [label, ros.filter(p => (p.pos || '')[0] === k)]).filter(([, ps]) => ps.length);
-      body = groups.length ? groups.map(([label, ps]) => `<h3 class="month">${label}</h3><section class="card list">${ps.map(p => `<div class="row"><span class="numdot">${esc(p.num)}</span><span class="grow"><b>${esc(p.name)}${p.injured ? ' <span class="inj" title="' + tx('Injured') + '">+</span>' : ''}</b><small>${esc([p.nat, p.age ? tx('{0} yrs', p.age) : ''].filter(Boolean).join(' · '))}</small></span>${p.goals ? `<span class="num">${p.goals} ⚽</span>` : ''}</div>`).join('')}</section>`).join('')
+      const groups = Object.entries(POS_GROUP).map(([k, label]) => [label, ros.filter(p => (p.pos || '')[0] === k)]).filter(([, ps]) => ps.length);
+      const byNo = (x, y) => (parseInt(x.num, 10) || 999) - (parseInt(y.num, 10) || 999);
+      const head = `<div class="sp th"><span class="sp-no"></span><span class="grow"></span><span class="c">${tx('Apps')}</span><span class="c">${tx('Goals')}</span><span class="c">Ast</span></div>`;
+      const prow = p => {
+        const meta = [tx(p.nat), p.age ? tx('{0} yrs', p.age) : ''].filter(Boolean).map(esc);
+        if (p.injured) meta.unshift(`<em>${tx('Injured')}</em>`);
+        return `<a class="sp" href="#/pemain/${esc(p.id)}"><span class="sp-no num">${esc(p.num || '–')}</span>
+          <span class="grow"><b class="ell">${esc(p.name)}</b><small class="ell">${meta.join(', ')}</small></span>
+          ${['apps', 'goals', 'assists'].map(c => `<span class="c num${p[c] ? '' : ' dim'}">${p[c]}</span>`).join('')}</a>`;
+      };
+      body = groups.length ? groups.map(([label, ps]) => `<h2 class="grp">${label} <small>${ps.length}</small></h2><section class="card sqc">${head}${ps.slice().sort(byNo).map(prow).join('')}</section>`).join('')
         : `<div class="empty"><p>${tx('Squad not available.')}</p></div>`;
     }
   } else {
