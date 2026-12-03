@@ -2,7 +2,7 @@ import * as E from './espn.js';
 import { drawCard, drawLineup, drawTable, shareBlob } from './share.js';
 import { tx, LANG, LANG_PREF, LOCALE, setLang } from './i18n.js';
 
-const VERSION = '2.12.5';
+const VERSION = '2.12.6';
 const BARCA_ICS = 'https://khairuddin-n.github.io/matchday/barca.ics';
 // Donasi (rilis 3). Kosong = placeholder "Coming soon". Isi dengan link halaman Saweria/Trakteer.
 const DONATE = { url: 'https://saweria.co/matchdayid', via: 'Saweria' };
@@ -1168,23 +1168,62 @@ async function renderPlayer(id, seq) {
   if (seq !== renderSeq) return;
   const sq = SQ && SQ.list.find(x => x.id === String(id));
   const POSN = { G: tx('Goalkeeper'), D: tx('Defender'), M: tx('Midfielder'), F: tx('Forward') };
-  const facts = [[tx('Position'), POSN[p.pos] || p.posName], [tx('Age'), p.age ? tx('{0} yrs', p.age) : ''], [tx('Nationality'), tx(p.nat)],
-    [tx('Height'), p.cm ? `${p.cm} cm` : ''], [tx('Weight'), p.kg ? `${p.kg} kg` : '']].filter(x => x[1]);
-  const LBL = { 'starts-subIns': tx('Starts (sub)'), totalGoals: tx('Goals'), goalAssists: tx('Assists'), totalShots: tx('Shots'), shotsOnTarget: tx('On target'),
-    saves: tx('Saves'), goalsConceded: tx('Conceded'), cleanSheet: tx('Clean sheets'), yellowCards: tx('Yellow cards'), redCards: tx('Red cards'), foulsCommitted: tx('Fouls') };
-  const byComp = sq ? Object.entries(sq.by || {}).filter(([, v]) => v.apps) : [];
+  const gk = (p.pos || (sq && sq.pos)) === 'G';
+  const cm = p.cm || (sq && sq.cm), kg = p.kg || (sq && sq.kg), dobIso = p.dob || (sq && sq.dob);
+  const dob = dobIso && !isNaN(Date.parse(dobIso)) ? new Date(dobIso).toLocaleDateString(LOCALE, { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '';
+  const facts = [[tx('Position'), POSN[p.pos] || p.posName], [tx('Age'), p.age ? tx('{0} yrs', p.age) : '', dob],
+    [tx('Nationality'), tx(p.nat)], [tx('Height'), cm ? `${cm} cm` : ''], [tx('Weight'), kg ? `${kg} kg` : '']].filter(x => x[1]);
+
+  // Musim ini: jumlahkan semua kompetisi dari data skuad; kalau tak ada (pemain klub lain), pakai ringkasan liga ESPN
+  const comps = sq ? Object.entries(sq.by || {}).filter(([, v]) => v.apps) : [];
+  const sum = k => comps.some(([, v]) => v[k] != null) ? comps.reduce((t, [, v]) => t + (v[k] || 0), 0) : null;
+  let T = null, title = tx('This season'), sub = '';
+  if (comps.length) {
+    T = {}; ['apps', 'subs', 'goals', 'assists', 'shots', 'sot', 'yc', 'rc', 'fc', 'fs', 'off', 'saves', 'conc', 'faced'].forEach(k => { T[k] = sum(k); });
+    sub = comps.length > 1 ? tx('All competitions') : (E.compName(comps[0][0]) || '');
+  } else if (p.stats.length) {
+    const v = n => { const x = p.stats.find(s => s.name === n); return x ? x.value : null; };
+    const ss = String(v('starts-subIns') || '').match(/(\d+)\s*\((\d+)\)/);
+    T = { apps: ss ? +ss[1] + +ss[2] : null, subs: ss ? +ss[2] : null, goals: v('totalGoals'), assists: v('goalAssists'), shots: v('totalShots'), sot: v('shotsOnTarget'),
+      saves: v('saves'), conc: v('goalsConceded'), yc: v('yellowCards'), rc: v('redCards'), fc: v('foulsCommitted') };
+    const y = p.statsTitle.match(/(\d{4})-(\d{2})/);
+    sub = y ? `${y[1]}/${y[2]}` : '';
+  }
+  const has = k => T && T[k] != null && T[k] !== '';
+  const big = T ? (gk ? [['apps', tx('Apps')], ['conc', tx('Conceded')], ['saves', tx('Saves')]] : [['apps', tx('Apps')], ['goals', tx('Goals')], ['assists', tx('Assists')]]).filter(([k]) => has(k)) : [];
+  const n = x => Number(x) || 0;
+  const rows = [];
+  if (T) {
+    if (has('apps') && has('subs')) rows.push([tx('Started'), tx('{0} of {1}', n(T.apps) - n(T.subs), n(T.apps))]);
+    if (gk) {
+      if (has('conc') && n(T.apps)) rows.push([tx('Conceded per match'), (n(T.conc) / n(T.apps)).toFixed(1).replace('.', LANG === 'id' ? ',' : '.')]);
+      if (has('saves') && has('faced') && n(T.faced)) rows.push([tx('Save rate'), `${Math.round(n(T.saves) / n(T.faced) * 100)}%`]);
+    } else {
+      if (has('shots')) rows.push([tx('Shots'), has('sot') ? `${n(T.shots)} <small>· ${tx('{0} on target', n(T.sot))}</small>` : String(n(T.shots))]);
+      if (has('shots') && n(T.shots) && has('goals')) rows.push([tx('Shot conversion'), `${Math.round(n(T.goals) / n(T.shots) * 100)}%`]);
+      if (has('goals') && has('assists') && n(T.apps)) rows.push([tx('Goal involvements per match'), ((n(T.goals) + n(T.assists)) / n(T.apps)).toFixed(2).replace('.', LANG === 'id' ? ',' : '.')]);
+      if (has('off')) rows.push([tx('Offsides'), String(n(T.off))]);
+    }
+    if (has('fc')) rows.push([tx('Fouls'), has('fs') ? `${n(T.fc)} <small>· ${tx('{0} won', n(T.fs))}</small>` : String(n(T.fc))]);
+    if (has('yc') || has('rc')) rows.push([tx('Cards'), `<span class="crd"><span class="cardk yellow"></span>${n(T.yc)}<span class="cardk red"></span>${n(T.rc)}</span>`]);
+  }
+  const multi = comps.length > 1;
   view(`<section class="ph">
       <span class="ph-no">${esc(p.num || '')}</span>
       <div class="grow"><h2>${esc(p.name)}</h2>
         ${p.team ? `<a class="ph-team" href="${p.team.id === E.TEAM ? '#/skuad' : `#/tim/all/${p.team.id}`}">${crest(p.team, 20)}${esc(p.team.name)}</a>` : ''}
         ${p.injured ? `<em class="ph-inj">${tx('Injured')}</em>` : ''}</div>
     </section>
-    <section class="card facts">${facts.map(([k, v]) => `<div><small>${k}</small><b>${esc(v)}</b></div>`).join('')}</section>
-    ${p.stats.length ? `<h3 class="month">${(() => { const y = (p.statsTitle.match(/(\d{4})-(\d{2})/) || []); const lg = p.team && p.team.id === E.TEAM ? E.compName(dom()) : ''; return esc(y[1] ? `${lg || tx('This season')} ${y[1]}/${y[2]}` : tx('This season')); })()}</h3>
-    <section class="card kpis">${p.stats.map(x => `<div><b class="num">${esc(x.value)}</b><small>${esc(LBL[x.name] || x.label)}</small></div>`).join('')}</section>` : ''}
-    ${byComp.length ? `<h3 class="month">${tx('By competition')}</h3><section class="card">
+    <section class="card facts">${facts.map(([k, v, s2]) => `<div><small>${k}</small><b>${esc(v)}</b>${s2 ? `<small class="f2">${esc(s2)}</small>` : ''}</div>`).join('')}</section>
+    ${T && (big.length || rows.length) ? `<h3 class="month">${esc(title)}${sub ? ` <span class="m2">${esc(sub)}</span>` : ''}</h3>
+    <section class="card pst">
+      ${big.length ? `<div class="pst-big">${big.map(([k, l]) => `<div><b class="num">${esc(String(T[k]))}</b><small>${l}</small></div>`).join('')}</div>` : ''}
+      ${rows.map(([k, v]) => `<div class="pst-r"><span>${k}</span><b class="num">${v}</b></div>`).join('')}
+    </section>` : ''}
+    ${comps.length ? `<h3 class="month">${tx('By competition')}</h3><section class="card">
       <div class="sp th"><span class="grow"></span><span class="c">${tx('Apps')}</span><span class="c">${tx('Goals')}</span><span class="c">Ast</span></div>
-      ${byComp.map(([l, v]) => `<div class="sp"><span class="grow"><b>${esc(E.compName(l) || l)}</b></span><span class="c num">${v.apps}</span><span class="c num${v.goals ? '' : ' dim'}">${v.goals}</span><span class="c num${v.assists ? '' : ' dim'}">${v.assists}</span></div>`).join('')}</section>` : ''}`);
+      ${comps.map(([l, v]) => `<div class="sp"><span class="grow"><b>${esc(E.compName(l) || l)}</b></span><span class="c num">${v.apps}</span><span class="c num${v.goals ? '' : ' dim'}">${v.goals}</span><span class="c num${v.assists ? '' : ' dim'}">${v.assists}</span></div>`).join('')}
+      ${multi ? `<div class="sp tot"><span class="grow"><b>${tx('Total')}</b></span><span class="c num">${T.apps}</span><span class="c num">${T.goals}</span><span class="c num">${T.assists}</span></div>` : ''}</section>` : ''}`);
 }
 
 // Beranda saat live: momen terbaru (terbaru di atas) + statistik ringkas, diperbarui tiap 30 detik

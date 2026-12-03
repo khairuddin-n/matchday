@@ -145,6 +145,9 @@ const ID = {
   'Your club': 'Klubmu', 'Following': 'Diikuti', 'Follow': 'Ikuti', 'Make it my main club': 'Jadikan klub utama', 'Stopped following {0}': 'Berhenti mengikuti {0}',
   'Your other clubs': 'Klub lain yang diikuti', 'Your clubs': 'Klubmu', 'Nothing saved yet. Connect to the internet to load fixtures.': 'Belum ada data tersimpan. Sambungkan internet untuk memuat jadwal.',
   'HT': 'Jeda', 'ET half-time': 'Jeda perpanjangan', 'End of 90 min': 'Akhir 90 menit', 'End of extra time': 'Akhir perpanjangan', 'Penalties': 'Adu penalti',
+  'Total': 'Total', 'Cards': 'Kartu', 'Started': 'Starter', '{0} of {1}': '{0} dari {1}', 'Conceded per match': 'Kebobolan per laga',
+  'Save rate': 'Persentase penyelamatan', '{0} on target': '{0} tepat sasaran', 'Shot conversion': 'Konversi tembakan',
+  'Goal involvements per match': 'Gol + assist per laga', '{0} won': '{0} dilanggar',
   'Permission denied': 'Izin ditolak'
 };
 

@@ -344,7 +344,10 @@ export async function squad(fresh, leagues = [CLUB.league]) {
   const statsOf = a => {
     const cats = {};
     (((a.statistics || {}).splits || {}).categories || []).forEach(c => (c.stats || []).forEach(s => { cats[s.name] = s.displayValue; }));
-    return { apps: Number(cats.appearances) || 0, goals: Number(cats.totalGoals) || 0, assists: Number(cats.goalAssists) || 0 };
+    const n = k => (cats[k] == null || cats[k] === '' ? null : Number(cats[k]) || 0);
+    return { apps: n('appearances') || 0, goals: n('totalGoals') || 0, assists: n('goalAssists') || 0, subs: n('subIns'),
+      shots: n('totalShots'), sot: n('shotsOnTarget'), yc: n('yellowCards'), rc: n('redCards'), fc: n('foulsCommitted'), fs: n('foulsSuffered'),
+      off: n('offsides'), saves: n('saves'), conc: n('goalsConceded'), faced: n('shotsFaced') };
   };
   const per = {};   // id pemain → { liga: stats }
   if (leagues.includes(dom)) (base.athletes || []).forEach(a => { (per[a.id] = per[a.id] || {})[dom] = statsOf(a); });
@@ -355,6 +358,7 @@ export async function squad(fresh, leagues = [CLUB.league]) {
     return {
       id: String(a.id), name: a.displayName || a.fullName || '', num: a.jersey || '', age: a.age || '',
       pos: (a.position && a.position.abbreviation) || '', nat: (a.flag && a.flag.alt) || a.citizenship || '',
+      cm: Number(a.height) ? Math.round(a.height * 2.54) : 0, kg: Number(a.weight) ? Math.round(a.weight * 0.4536) : 0, dob: a.dateOfBirth || '',
       apps: sum('apps'), goals: sum('goals'), assists: sum('assists'), by,
       injured: (a.injuries || []).length > 0
     };
@@ -639,7 +643,7 @@ export async function athlete(id) {
   return {
     id: String(a.id || id), name: a.displayName || a.fullName || '', num: a.jersey || '',
     pos: (a.position && (a.position.abbreviation || a.position.name)) || '', posName: (a.position && a.position.displayName) || '',
-    age: a.age || '', dob: a.displayDOB || '', nat: a.citizenship || (a.flag && a.flag.alt) || '', flag: (a.flag && a.flag.href) || '',
+    age: a.age || '', dob: a.dateOfBirth || '', nat: a.citizenship || (a.flag && a.flag.alt) || '', flag: (a.flag && a.flag.href) || '',
     cm: inch ? Math.round(inch * 2.54) : 0, kg: lbs ? Math.round(lbs * 0.4536) : 0,
     team: t.id ? { id: String(t.id), name: t.displayName || t.name || '', logo: logoOf(t), abbr: t.abbreviation || '' } : null,
     statsTitle: ss.displayName || '',

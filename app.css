@@ -732,3 +732,23 @@ a.lp { display: flex; }
 .dt .dt-x { font-size: 0.75rem; font-weight: 500; }
 /* judul bulan menempel saat digulir, jadi tanggal di bawahnya selalu jelas bulannya */
 .month.stick { position: sticky; top: 0; z-index: 3; margin-left: -16px; margin-right: -16px; padding: 10px 20px 8px; background: var(--bg); }
+
+/* v2.12.6 halaman pemain */
+.facts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.facts .f2 { margin-top: 1px; font-weight: 500; }
+.month .m2 { font-weight: 600; color: var(--muted); }
+.month .m2::before { content: '· '; }
+.pst { padding: 0 16px; }
+.pst-big { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); padding: 14px 0; }
+.pst-big div { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.pst-big div + div { border-left: 1px solid var(--line); }
+.pst-big b { font-family: var(--display); font-size: 2.25rem; font-weight: 800; line-height: 1; }
+.pst-big small { font-size: 0.8125rem; font-weight: 600; color: var(--muted); }
+.pst-r { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; border-top: 1px solid var(--line); font-size: 0.9375rem; }
+.pst-r b { font-weight: 700; text-align: right; }
+.pst-r b small { font-weight: 500; color: var(--muted); font-size: 0.8125rem; }
+.crd { display: inline-flex; align-items: center; gap: 6px; }
+.crd .cardk { width: 10px; height: 14px; }
+.crd .cardk.red { margin-left: 8px; }
+.sp.tot { border-top: 1px solid var(--line); }
+.sp.tot b, .sp.tot .c { font-weight: 800; }
