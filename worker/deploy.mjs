@@ -10,7 +10,7 @@ const DIR = path.dirname(fileURLToPath(import.meta.url));
 const API = process.env.CF_API_BASE || 'https://api.cloudflare.com/client/v4';
 const TOKEN = process.env.CLOUDFLARE_API_TOKEN, ACC = process.env.CLOUDFLARE_ACCOUNT_ID;
 const NAME = 'matchday-push', DB_NAME = 'matchday';
-const VARS = { ALLOWED_ORIGINS: process.env.ALLOWED_ORIGINS || 'https://khairuddin-n.github.io', VAPID_SUBJECT: process.env.VAPID_SUBJECT || 'mailto:nastykhairuddin@gmail.com' };
+const VARS = { ALLOWED_ORIGINS: process.env.ALLOWED_ORIGINS || 'https://khairuddin-n.github.io', VAPID_SUBJECT: process.env.VAPID_SUBJECT || 'mailto:mailmatchday@gmail.com' };
 const OUT = process.env.PUSH_JSON || path.join(DIR, '..', 'push.json');
 
 const die = msg => { console.error(`\n❌ ${msg}\n`); process.exit(1); };

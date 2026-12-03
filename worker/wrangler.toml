@@ -10,7 +10,7 @@ crons = ["* * * * *"]
 [vars]
 # Asal aplikasi yang boleh memanggil worker (pisahkan dengan koma)
 ALLOWED_ORIGINS = "https://khairuddin-n.github.io"
-VAPID_SUBJECT = "mailto:nastykhairuddin@gmail.com"
+VAPID_SUBJECT = "mailto:mailmatchday@gmail.com"
 # VAPID_PUBLIC & VAPID_PRIVATE disimpan sebagai secret (lihat README)
 
 [[d1_databases]]
