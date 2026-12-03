@@ -2,10 +2,10 @@ import * as E from './espn.js';
 import { drawCard, drawLineup, drawTable, shareBlob } from './share.js';
 import { tx, LANG, LANG_PREF, LOCALE, setLang } from './i18n.js';
 
-const VERSION = '2.12.4';
+const VERSION = '2.12.5';
 const BARCA_ICS = 'https://khairuddin-n.github.io/matchday/barca.ics';
 // Donasi (rilis 3). Kosong = placeholder "Coming soon". Isi dengan link halaman Saweria/Trakteer.
-const DONATE = { url: '', via: 'Saweria' };
+const DONATE = { url: 'https://saweria.co/matchdayid', via: 'Saweria' };
 // Alamat Cloudflare Worker, ditulis otomatis ke push.json oleh workflow deploy.
 // Kosong = notifikasi & kalender live untuk klub lain nonaktif.
 let PUSH_API = '';
